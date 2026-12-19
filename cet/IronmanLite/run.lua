@@ -6,6 +6,7 @@ local Config = require("config")
 local Ledger = require("ledger")
 local Native = require("native")
 local GameHUD = require("lib/GameHUD")
+local Cron = require("lib/Cron")
 
 local Run = {}
 
@@ -105,8 +106,10 @@ function Run.evaluate(showMessage)
     state.runId = getFact(Config.FACT.run)
 
     if showMessage and #pendingDiagnostics > 0 then
-        GameHUD.ShowWarning(table.concat(pendingDiagnostics, "  |  "), 60)
+        -- Shown after the normal load messages, which share the same on-screen slot.
+        local text = table.concat(pendingDiagnostics, "  |  ")
         pendingDiagnostics = {}
+        Cron.After(12, function() GameHUD.ShowWarning(text, 60) end)
     end
 
     local pending = pendingMessages[state.runId]
