@@ -48,6 +48,7 @@ end
 local KINDS = {
     start = true, death = true, restore = true, flatline = true, forfeit = true, unverified = true,
     forgiven_crash = true, forgiven_hang = true, forgiven_allowance = true,
+    difficulty = true, -- level field holds the new difficulty rank
 }
 
 local function exec(sql)
@@ -140,6 +141,15 @@ local function ensureArmedColumns()
     for row in db:nrows("PRAGMA table_info(armed)") do cols[row.name] = true end
     if not cols.combat then exec("ALTER TABLE armed ADD COLUMN combat INTEGER NOT NULL DEFAULT 1") end
     if not cols.stars then exec("ALTER TABLE armed ADD COLUMN stars INTEGER NOT NULL DEFAULT 0") end
+    if not cols.allowance then exec("ALTER TABLE armed ADD COLUMN allowance INTEGER NOT NULL DEFAULT 0") end
+    -- Starting backups are fixed when a run starts; changing difficulty later doesn't alter them.
+    local runCols = {}
+    for row in db:nrows("PRAGMA table_info(runs)") do runCols[row.name] = true end
+    if not runCols.start_lives then exec("ALTER TABLE runs ADD COLUMN start_lives INTEGER") end
+end
+
+function Ledger.setArmedAllowance(allowance)
+    return exec(("UPDATE armed SET allowance = %d WHERE id = 1"):format(allowance or 0))
 end
 Ledger._ensureArmedColumns = ensureArmedColumns
 
@@ -231,9 +241,9 @@ function Ledger.addEvent(runId, kind, level)
         :format(runId, ts, kind, level, prev, hash, sigtype))
 end
 
-function Ledger.createRun(runId, isTest, difficulty, level)
-    local ok = exec(("INSERT INTO runs (run_id, created, status, is_test, difficulty, start_level) VALUES (%d, %d, 'active', %d, %d, %d)")
-        :format(runId, os.time(), isTest and 1 or 0, difficulty, level))
+function Ledger.createRun(runId, isTest, difficulty, level, startLives)
+    local ok = exec(("INSERT INTO runs (run_id, created, status, is_test, difficulty, start_level, start_lives) VALUES (%d, %d, 'active', %d, %d, %d, %d)")
+        :format(runId, os.time(), isTest and 1 or 0, difficulty, level, startLives))
     if ok then
         Ledger.addEvent(runId, "start", level)
     end

@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.3.3-stage2",
+    VERSION = "0.4.0-stage3",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -33,16 +33,8 @@ return {
     STALE_COMBAT_SECONDS = 60,
     ARM_POLL_SECONDS = 0.25,
 
-    -- Difficulty presets. Index matters: it's what gets stored in the save.
-    PRESETS = {
-        -- crashAllowance: only used if the native plugin is missing. Without it a crash can't be
-        -- told apart from a killed process, so this many exits while armed are forgiven per run.
-        -- wantedPrimes: a police wanted level (1+ stars) keeps the backup primed until it's lost.
-        { key = "easy",   name = "Easy",   lives = 5, crashAllowance = 3, wantedPrimes = false },
-        { key = "medium", name = "Medium", lives = 3, crashAllowance = 2, wantedPrimes = true },
-        { key = "hard",   name = "Hard",   lives = 1, crashAllowance = 1, wantedPrimes = true },
-    },
-    DEFAULT_PRESET = 2,
+    -- Difficulty tiers live in difficulty.lua.
+
 
     -- Quest fact names. Facts are signed 32-bit ints stored in the save by the game itself,
     -- so they survive a save being loaded and re-saved without this mod.
@@ -51,5 +43,8 @@ return {
         diff   = "ironmanlite_difficulty",
         bought = "ironmanlite_lives_bought",
         test   = "ironmanlite_test_run",
+        lowest = "ironmanlite_lowest_rank",     -- lowest difficulty rank played (leaderboard)
+        upgrades = "ironmanlite_storage_upgrades",
+        announced = "ironmanlite_announced",   -- Viktor has told V about the backups
     },
 }

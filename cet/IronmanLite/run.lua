@@ -4,6 +4,7 @@
 
 local Config = require("config")
 local Ledger = require("ledger")
+local Difficulty = require("difficulty")
 local Native = require("native")
 local GameHUD = require("lib/GameHUD")
 local Cron = require("lib/Cron")
@@ -64,8 +65,19 @@ local function playerLevel()
     return state.lastLevel
 end
 
-local function preset(index)
-    return Config.PRESETS[index] or Config.PRESETS[Config.DEFAULT_PRESET]
+-- The loaded save's difficulty values (a tier, or the custom values stored in the save).
+local function currentValues()
+    local index = getFact(Config.FACT.diff)
+    if index == 0 then index = Difficulty.DEFAULT end
+    return Difficulty.runValues(index, getFact)
+end
+
+-- Starting backups are fixed for the run when it starts.
+local function startLives(runId)
+    local run = Ledger.getRun(runId)
+    if run and run.start_lives then return run.start_lives end
+    local tier = Difficulty.TIERS[run and run.difficulty or Difficulty.DEFAULT] or Difficulty.TIERS[Difficulty.DEFAULT]
+    return tier.lives
 end
 
 local function newRunId()
@@ -74,11 +86,12 @@ local function newRunId()
 end
 
 -- Lives available right now, for the loaded save.
+-- Returns lives, storage. Storage = the current difficulty's base plus upgrades bought.
 function Run.computeLives()
-    local p = preset(getFact(Config.FACT.diff))
     local bought = getFact(Config.FACT.bought)
     local deaths = Ledger.countDeaths(state.runId)
-    return p.lives + bought - deaths, p.lives
+    local storage = currentValues().lives + getFact(Config.FACT.upgrades)
+    return startLives(state.runId) + bought - deaths, storage
 end
 
 local function livesLine()
@@ -195,7 +208,7 @@ end
 -- Records a death for a run, using the given save values (difficulty, lives bought).
 -- Returns flatlined, livesAfter.
 function Run.recordDeath(runId, diffIndex, bought, level, source)
-    local livesBefore = preset(diffIndex).lives + bought - Ledger.countDeaths(runId)
+    local livesBefore = startLives(runId) + bought - Ledger.countDeaths(runId)
     Ledger.addEvent(runId, "death", level)
     log(("Death recorded for run %d (%s). Lives before: %d."):format(runId, source, livesBefore))
     if livesBefore <= 0 then
@@ -268,6 +281,7 @@ local function arm(reason)
     if state.armed then return end
     state.armed = true
     Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
+    Ledger.setArmedAllowance(currentValues().allowance)
     state.armRefreshTimer = 0
     log("Armed: " .. reason)
     if showPref("show_primed") then
@@ -369,7 +383,7 @@ function Run.pollArming(delta)
 
     -- Medium and Hard: police stars keep the backup primed until they're lost.
     local wanted = false
-    if preset(getFact(Config.FACT.diff)).wantedPrimes then
+    if currentValues().wanted == 1 then
         local level, source = wantedLevel(player)
         if level == nil then
             if not state.wantedUnreadableLogged then
@@ -498,7 +512,7 @@ function Run.resolveLeftoverArm()
     -- killed while responsive, which counts.
     if exit == nil then
         local used = Ledger.countKind(row.run_id, "forgiven_allowance")
-        local allowance = preset(row.difficulty).crashAllowance or 0
+        local allowance = row.allowance or 0
         if used < allowance then
             Ledger.addEvent(row.run_id, "forgiven_allowance", row.level)
             pendingMessages[row.run_id] = ("Relic: Sync interrupted. No backup used (%d of %d forgiven this run)."):format(used + 1, allowance)
@@ -512,26 +526,77 @@ function Run.resolveLeftoverArm()
         or ("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter)
 end
 
+-- Difficulty values for starting or switching to a tier (custom comes from the settings).
+local function valuesFor(index)
+    if index == Difficulty.CUSTOM then return Difficulty.customFromPrefs(Ledger.getPref) end
+    return Difficulty.TIERS[index]
+end
+
+local function applyDifficulty(index, values)
+    setFact(Config.FACT.diff, index)
+    if index == Difficulty.CUSTOM then Difficulty.writeCustom(values, setFact) end
+end
+
 -- Test build: start a run on the current save.
-function Run.startTestRun(presetIndex)
+function Run.startTestRun(index)
     if not Config.DEV then return false, "Only available in the test build." end
     if getFact(Config.FACT.run) ~= 0 then
         return false, "This save already belongs to a run."
     end
+    local values = valuesFor(index)
+    if not values then return false, "Unknown difficulty." end
     local runId = newRunId()
     local level = playerLevel()
-    if not Ledger.createRun(runId, true, presetIndex, level) then
+    if not Ledger.createRun(runId, true, index, level, values.lives) then
         return false, "Couldn't write to the ledger. Check the log."
     end
     setFact(Config.FACT.run, runId)
-    setFact(Config.FACT.diff, presetIndex)
+    applyDifficulty(index, values)
+    setFact(Config.FACT.lowest, Difficulty.rank(values))
     setFact(Config.FACT.bought, 0)
+    setFact(Config.FACT.upgrades, 0)
     setFact(Config.FACT.test, 1)
-    log(("Test run %d started at level %d on %s."):format(runId, level, preset(presetIndex).name))
+    setFact(Config.FACT.announced, 1)
+    log(("Test run %d started at level %d on %s."):format(runId, level, Difficulty.rankLabel(Difficulty.rank(values))))
     Run.evaluate(false)
     -- A fresh run isn't in grace.
     state.loadTime = 0
-    return true, ("Test run started on %s. Save now to keep it. %s"):format(preset(presetIndex).name, livesLine())
+    return true, ("Test run started on %s. Save now to keep it. %s"):format(Difficulty.rankLabel(Difficulty.rank(values)), livesLine())
+end
+
+-- Change the loaded run's difficulty. Lives don't change; storage and prices follow the new
+-- difficulty. The lowest difficulty ever played is kept for the leaderboard.
+function Run.changeDifficulty(index)
+    if not state.active then return false, "No active run on this save." end
+    if index == Difficulty.CYBERPSYCHO then
+        return false, "Cyberpsycho can only be chosen when a run starts."
+    end
+    local values = valuesFor(index)
+    if not values then return false, "Unknown difficulty." end
+    local oldRank = Run.currentRank()
+    local newRank = Difficulty.rank(values)
+    applyDifficulty(index, values)
+    local lowest = getFact(Config.FACT.lowest)
+    if lowest == 0 or newRank < lowest then
+        lowest = newRank
+        setFact(Config.FACT.lowest, lowest)
+    end
+    Ledger.addEvent(state.runId, "difficulty", newRank)
+    log(("Difficulty changed from %s to %s (lowest played: %s)."):format(
+        Difficulty.rankLabel(oldRank), Difficulty.rankLabel(newRank), Difficulty.rankLabel(lowest)))
+    local note = newRank > oldRank and " Raising difficulty doesn't change the leaderboard record." or ""
+    return true, ("Difficulty is now %s. Leaderboard record: %s.%s"):format(
+        Difficulty.rankLabel(newRank), Difficulty.rankLabel(lowest), note)
+end
+
+function Run.currentRank()
+    return Difficulty.rank(currentValues())
+end
+
+function Run.lowestRank()
+    local lowest = getFact(Config.FACT.lowest)
+    if lowest == 0 then lowest = Run.currentRank() end
+    return lowest
 end
 
 -- Test build: undo one counted death. Also revives a run that flatlined.
@@ -565,8 +630,9 @@ end
 function Run.shortStatus()
     if state.active then
         local lives, maxLives = Run.computeLives()
-        if lives < 0 then return ("Backups: %d (deficit)"):format(lives) end
-        return ("Backups: %d / %d"):format(lives, maxLives)
+        local diff = Difficulty.rankLabel(Run.currentRank())
+        if lives < 0 then return ("%s, backups %d (deficit)"):format(diff, lives) end
+        return ("%s, backups %d / %d"):format(diff, lives, maxLives)
     end
     if state.runId == 0 then return "No run on this save" end
     local run = Ledger.getRun(state.runId)
@@ -580,7 +646,7 @@ function Run.onChange(fn) changeListener = fn end
 local function notifyChange() if changeListener then pcall(changeListener) end end
 
 -- Every state change redraws the settings rows.
-for _, name in ipairs({ "evaluate", "onDeath", "forfeit", "startTestRun", "restoreLife" }) do
+for _, name in ipairs({ "evaluate", "onDeath", "forfeit", "startTestRun", "restoreLife", "changeDifficulty" }) do
     local inner = Run[name]
     Run[name] = function(...)
         local a, b = inner(...)
@@ -597,7 +663,9 @@ end
 -- For the HUD indicator.
 function Run.hudState()
     local player = Game.GetPlayer()
-    if not state.active or not player then
+    -- Hidden until Viktor has told V about the backups (test runs count as told).
+    if not state.active or not player
+        or (getFact(Config.FACT.announced) == 0 and getFact(Config.FACT.test) == 0) then
         return { visible = false }
     end
     local lives, maxLives = Run.computeLives()
