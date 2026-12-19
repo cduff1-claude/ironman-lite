@@ -18,7 +18,8 @@ local state = {
     armed = false,
     armHold = 0,
     armPollTimer = 0,
-    lastArmWarning = -1000,
+    armRefreshTimer = 0,
+    checkFailures = 0,
     lastLevel = 0,
     released = false,
     quietTime = 0,
@@ -79,11 +80,11 @@ end
 local function livesLine()
     local lives, maxLives = Run.computeLives()
     if lives > 0 then
-        return ("Relic engram backups: %d / %d"):format(lives, maxLives)
+        return ("Relic: %d of %d engram backups stored."):format(lives, maxLives)
     elseif lives == 0 then
-        return ("Relic engram backups: 0 / %d. Next flatline ends the run."):format(maxLives)
+        return "Relic: No engram backups stored. Next flatline is permanent."
     else
-        return ("Relic engram backups: %d (deficit). Next flatline ends the run."):format(lives)
+        return ("Relic: Backup store corrupted (%d). Next flatline is permanent."):format(lives)
     end
 end
 
@@ -117,7 +118,7 @@ function Run.evaluate(showMessage)
     if not run then
         state.statusText = "This save's run isn't in the ledger. Playing as a standard run."
         log(("Run %d not found in ledger."):format(state.runId))
-        if showMessage then GameHUD.ShowMessage("Ironman Lite: run not found in ledger. Playing as a standard run.") end
+        if showMessage then GameHUD.ShowMessage("Ironman Lite: This save's run isn't in the ledger. Playing on as a standard run.") end
         return
     end
 
@@ -128,7 +129,7 @@ function Run.evaluate(showMessage)
     end
 
     if run.status ~= "active" then
-        state.statusText = ("Hardcore run ended (%s). Continuing as a standard run."):format(run.status)
+        state.statusText = ("Hardcore run over (%s). Playing on as a standard run."):format(run.status)
         log(("Run %d is %s."):format(state.runId, run.status))
         if showMessage then GameHUD.ShowMessage("Ironman Lite: " .. state.statusText) end
         return
@@ -154,7 +155,7 @@ function Run.onDeath(source)
     local elapsed = os.time() - state.loadTime
     if elapsed < Config.DEATH_GRACE_SECONDS then
         log(("Death %ds after load: within grace period, not counted."):format(elapsed))
-        GameHUD.ShowWarning("Engram stabilising. Death not counted.", 8)
+        GameHUD.ShowWarning("Relic: Engram still syncing. No backup used.", 8)
         return
     end
 
@@ -164,11 +165,11 @@ function Run.onDeath(source)
 
     if flatlined then
         state.active = false
-        state.statusText = "Hardcore run ended (flatlined). Continuing as a standard run."
-        GameHUD.ShowWarning("FLATLINED. No engram backups left. Hardcore run over.", 12)
+        state.statusText = "Hardcore run over (flatlined). Playing on as a standard run."
+        GameHUD.ShowWarning("FLATLINED. No backup to restore. Hardcore run over.", 12)
     else
         state.statusText = livesLine()
-        GameHUD.ShowWarning(("Engram backup consumed. %d left."):format(livesAfter), 10)
+        GameHUD.ShowWarning(("Relic: Engram restored from backup. %d remaining."):format(livesAfter), 10)
     end
 end
 
@@ -202,11 +203,19 @@ local function healthPercent(player)
     return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.Health, true) or 100
 end
 
-function Run.disarm()
+local function showPref(key)
+    return Ledger.getPref(key, 1) == 1
+end
+
+-- announce: show the "stable" message (combat over, saved, or released). Silent otherwise.
+function Run.disarm(announce)
     if state.armed then
         state.armed = false
         Ledger.clearArmed()
         log("Disarmed.")
+        if announce and showPref("show_stable") then
+            GameHUD.ShowMessage("Relic: Engram backup stable", 4)
+        end
     end
 end
 
@@ -223,11 +232,10 @@ local function arm(reason)
     if state.armed then return end
     state.armed = true
     Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
+    state.armRefreshTimer = 0
     log("Armed: " .. reason)
-    local now = os.time()
-    if now - state.lastArmWarning >= Config.ARM_WARNING_COOLDOWN then
-        state.lastArmWarning = now
-        GameHUD.ShowWarning("In combat. Leaving now costs a backup.", 4)
+    if showPref("show_primed") then
+        GameHUD.ShowMessage("Relic: Engram backup primed", 4)
     end
 end
 
@@ -249,11 +257,26 @@ function Run.pollArming(delta)
         return inCombat(player), healthPercent(player)
     end)
     if not ok then
-        if Config.DEV and not state.armErrorLogged then
-            state.armErrorLogged = true
+        state.checkFailures = state.checkFailures + 1
+        if state.checkFailures == 1 or state.checkFailures == Config.ARM_MAX_CHECK_FAILURES then
             log("Arming check failed: " .. tostring(combat))
         end
+        -- Fail safe: if the checks keep failing, stand down rather than risk a false death.
+        if state.checkFailures >= Config.ARM_MAX_CHECK_FAILURES and state.armed then
+            log("Standing down after repeated check failures.")
+            Run.disarm(false)
+        end
         return
+    end
+    state.checkFailures = 0
+
+    -- Keep the primed state's timestamp fresh, so a stale one can be recognised later.
+    if state.armed then
+        state.armRefreshTimer = state.armRefreshTimer + elapsed
+        if state.armRefreshTimer >= Config.ARM_REFRESH_SECONDS then
+            state.armRefreshTimer = 0
+            Ledger.touchArmed()
+        end
     end
 
     -- Track health loss for the stuck-combat release.
@@ -277,7 +300,7 @@ function Run.pollArming(delta)
         state.released = false
         if state.armed then
             state.armHold = state.armHold - elapsed
-            if state.armHold <= 0 then Run.disarm() end
+            if state.armHold <= 0 then Run.disarm(true) end
         end
         return
     end
@@ -296,10 +319,9 @@ function Run.pollArming(delta)
         local charges = healingChargesPercent(player)
         if charges == nil or charges >= 99.5 then
             state.released = true
-            Run.disarm()
+            Run.disarm(true)
             log(("Released from quiet combat (no damage for %.0fs, health %.0f%%, charges %s)."):format(
                 state.quietTime, health, charges and ("%.0f%%"):format(charges) or "unreadable"))
-            GameHUD.ShowWarning("Combat has gone quiet. Leaving won't cost a backup.", 5)
         end
     end
 end
@@ -308,7 +330,7 @@ end
 function Run.onSaved()
     if state.armed and not state.inCombatNow then
         log("Saved after combat: disarmed.")
-        Run.disarm()
+        Run.disarm(true)
     end
 end
 
@@ -323,8 +345,8 @@ function Run.onLeaveSession(reason)
         local flatlined, livesAfter = Run.recordDeath(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought),
             playerLevel(), "left session while armed: " .. reason)
         pendingMessages[state.runId] = flatlined
-            and "You left a losing fight. FLATLINED. Hardcore run over."
-            or ("You left a losing fight. Engram backup consumed. %d left."):format(livesAfter)
+            and "Relic: Connection to primed engram lost. FLATLINED. Hardcore run over."
+            or ("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter)
     end
     Run.disarm()
 end
@@ -342,11 +364,17 @@ function Run.resolveLeftoverArm()
     local exit = Native.lastExit()
     log(("Leftover armed state for run %d. Previous session ended: %s."):format(row.run_id, tostring(exit)))
 
+    -- Only a primed state that was still being refreshed when the game stopped counts.
+    -- One that lagged the game's last heartbeat was left behind by a bug: ignore it.
+    local beat = Native.lastBeat()
+    if beat and row.ts < beat - Config.ARM_STALE_SECONDS then
+        log(("Leftover primed state is stale (%ds older than the last heartbeat): ignored."):format(beat - row.ts))
+        return
+    end
+
     if exit == "crash" or exit == "hang" then
         Ledger.addEvent(row.run_id, exit == "crash" and "forgiven_crash" or "forgiven_hang", row.level)
-        pendingMessages[row.run_id] = exit == "crash"
-            and "The game crashed during a fight. Death not counted."
-            or "The game froze during a fight. Death not counted."
+        pendingMessages[row.run_id] = "Relic: Sync interrupted by system fault. No backup used."
         return
     end
 
@@ -358,15 +386,15 @@ function Run.resolveLeftoverArm()
         local allowance = preset(row.difficulty).crashAllowance or 0
         if used < allowance then
             Ledger.addEvent(row.run_id, "forgiven_allowance", row.level)
-            pendingMessages[row.run_id] = ("The game closed during a fight without a crash record. Forgiven (%d of %d this run)."):format(used + 1, allowance)
+            pendingMessages[row.run_id] = ("Relic: Sync interrupted. No backup used (%d of %d forgiven this run)."):format(used + 1, allowance)
             return
         end
     end
 
     local flatlined, livesAfter = Run.recordDeath(row.run_id, row.difficulty, row.bought, row.level, "game closed while armed (" .. tostring(exit) .. ")")
     pendingMessages[row.run_id] = flatlined
-        and "The game closed during a losing fight. FLATLINED. Hardcore run over."
-        or ("The game closed during a losing fight. Engram backup consumed. %d left."):format(livesAfter)
+        and "Relic: Connection to primed engram lost. FLATLINED. Hardcore run over."
+        or ("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter)
 end
 
 -- Test build: start a run on the current save.
@@ -414,8 +442,8 @@ function Run.forfeit()
     Ledger.addEvent(state.runId, "forfeit", playerLevel())
     Ledger.setStatus(state.runId, "forfeit")
     state.active = false
-    state.statusText = "Hardcore run ended (forfeit). Continuing as a standard run."
-    return true, "Run forfeited. Continuing as a standard run."
+    state.statusText = "Hardcore run over (forfeit). Playing on as a standard run."
+    return true, "Run forfeited. Playing on as a standard run."
 end
 
 -- Short form for the settings menu rows.

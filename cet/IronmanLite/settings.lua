@@ -6,6 +6,7 @@
 -- Those rows are rebuilt whenever something changes.
 
 local Config = require("config")
+local Ledger = require("ledger")
 local Run = require("run")
 local GameHUD = require("lib/GameHUD")
 local GameSession = require("lib/GameSession")
@@ -87,6 +88,18 @@ function Settings.init()
             forfeitArmedAt = 0
             local _, msg = Run.forfeit()
             report(msg)
+        end)
+
+    ns.addSubcategory("/ironmanlite/notify", "Notifications")
+    ns.addSwitch("/ironmanlite/notify", "Show 'engram backup primed'",
+        "Shows a message when combat starts. While primed, leaving the game (loading, quitting, closing it) costs a backup.",
+        Ledger.getPref("show_primed", 1) == 1, true, function(on)
+            Ledger.setPref("show_primed", on and 1 or 0)
+        end)
+    ns.addSwitch("/ironmanlite/notify", "Show 'engram backup stable'",
+        "Shows a message when combat ends or the game saves and it's safe to leave again.",
+        Ledger.getPref("show_stable", 1) == 1, true, function(on)
+            Ledger.setPref("show_stable", on and 1 or 0)
         end)
 
     if Config.DEV then

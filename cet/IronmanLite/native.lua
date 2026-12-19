@@ -6,6 +6,7 @@ local Native = {}
 
 local available = nil
 local lastExit = nil
+local lastBeat = nil
 
 local function call(name, ...)
     local fn = Game[name]
@@ -20,9 +21,11 @@ function Native.init()
     available = version ~= nil and version ~= ""
     if available then
         lastExit = call("IronmanLite_LastExit") or "unknown"
+        lastBeat = tonumber(call("IronmanLite_LastBeat") or "")
         spdlog.info(("[IronmanLite] Native plugin %s found. Previous session: %s"):format(version, lastExit))
     else
         lastExit = nil
+        lastBeat = nil
         spdlog.info("[IronmanLite] Native plugin not found: signing uses the fallback hash, crash forgiveness uses the allowance.")
     end
     return available
@@ -35,6 +38,11 @@ end
 -- How the previous game session ended: clean | crash | hang | unknown | first | nil (no plugin)
 function Native.lastExit()
     return lastExit
+end
+
+-- Unix time the previous session was last alive, or nil (unknown or plugin too old/missing).
+function Native.lastBeat()
+    return lastBeat
 end
 
 function Native.sign(data)

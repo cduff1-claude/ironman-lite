@@ -89,6 +89,12 @@ function Ledger.init()
         exec("ALTER TABLE events ADD COLUMN sigtype TEXT NOT NULL DEFAULT 'f'")
     end
     exec([[
+        CREATE TABLE IF NOT EXISTS prefs (
+            key   TEXT PRIMARY KEY,
+            value INTEGER NOT NULL
+        );
+    ]])
+    exec([[
         CREATE TABLE IF NOT EXISTS debug (
             id  INTEGER PRIMARY KEY AUTOINCREMENT,
             ts  INTEGER NOT NULL,
@@ -119,6 +125,22 @@ end
 function Ledger.setArmed(runId, difficulty, bought, level)
     return exec(("INSERT OR REPLACE INTO armed (id, run_id, difficulty, bought, level, ts) VALUES (1, %d, %d, %d, %d, %d)")
         :format(runId, difficulty, bought, level, os.time()))
+end
+
+-- Refreshed every couple of seconds while primed, so a leftover row can be checked for staleness.
+function Ledger.touchArmed()
+    return exec(("UPDATE armed SET ts = %d WHERE id = 1"):format(os.time()))
+end
+
+function Ledger.getPref(key, default)
+    for row in db:nrows(("SELECT value FROM prefs WHERE key = '%s'"):format(key)) do
+        return row.value
+    end
+    return default
+end
+
+function Ledger.setPref(key, value)
+    return exec(("INSERT OR REPLACE INTO prefs (key, value) VALUES ('%s', %d)"):format(key, value))
 end
 
 function Ledger.clearArmed()

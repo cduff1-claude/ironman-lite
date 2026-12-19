@@ -11,6 +11,7 @@
 //   IronmanLite_Sign(data: String) -> String       hex HMAC-SHA256
 //   IronmanLite_Heartbeat() -> Void                call every frame/tick from CET
 //   IronmanLite_LastExit() -> String               "clean" | "crash" | "hang" | "unknown" | "first"
+//   IronmanLite_LastBeat() -> String               Unix time of the previous session's last heartbeat, or ""
 
 #include <RED4ext/RED4ext.hpp>
 #include <RED4ext/Scripting/Utils.hpp>
@@ -26,12 +27,13 @@
 #include <sstream>
 #include <string>
 #include <thread>
+#include <ctime>
 
 #include "KeyMaterial.hpp" // generated at build time; see tools/gen_key.py
 
 namespace
 {
-constexpr const char* kVersion = "1.0.0";
+constexpr const char* kVersion = "1.1.0";
 constexpr uint64_t kHangThresholdMs = 5000;
 
 RED4ext::v1::PluginHandle g_handle = nullptr;
@@ -39,6 +41,8 @@ const RED4ext::v1::Sdk* g_sdk = nullptr;
 
 std::filesystem::path g_sessionFile;
 std::string g_lastExit = "first";
+std::string g_prevLastBeat;           // previous session's last heartbeat (unix seconds), or empty
+std::atomic<int64_t> g_lastBeatUnix{0}; // this session's last heartbeat (unix seconds)
 
 std::atomic<uint64_t> g_lastBeat{0};
 std::atomic<bool> g_beatSeen{false};
@@ -92,6 +96,8 @@ void WriteSession(const char* state)
         f << "crash=1\n";
     if (g_hangMarked)
         f << "hang=1\n";
+    if (g_lastBeatUnix > 0)
+        f << "beat=" << g_lastBeatUnix.load() << "\n";
     f.flush();
 }
 
@@ -105,6 +111,21 @@ void AppendCrashMarker()
         fflush(f);
         fclose(f);
     }
+}
+
+std::string ReadValue(const std::string& text, const char* key)
+{
+    std::istringstream in(text);
+    std::string l;
+    const std::string prefix = std::string(key) + "=";
+    while (std::getline(in, l))
+    {
+        if (!l.empty() && l.back() == '\r')
+            l.pop_back();
+        if (l.rfind(prefix, 0) == 0)
+            return l.substr(prefix.size());
+    }
+    return {};
 }
 
 std::string ClassifyPrevious(const std::string& text)
@@ -154,11 +175,19 @@ LONG CALLBACK OnException(PEXCEPTION_POINTERS info)
 
 void WatchdogLoop()
 {
+    int64_t lastWrittenBeat = 0;
     while (!g_stop)
     {
         Sleep(1000);
         if (!g_beatSeen)
             continue;
+        // Record when the game was last alive, at most every 2 seconds.
+        const int64_t beat = g_lastBeatUnix.load();
+        if (beat - lastWrittenBeat >= 2)
+        {
+            lastWrittenBeat = beat;
+            WriteSession("running");
+        }
         const uint64_t now = GetTickCount64();
         const uint64_t last = g_lastBeat.load();
         const bool stalled = now > last && (now - last) > kHangThresholdMs;
@@ -238,6 +267,7 @@ void Fn_Heartbeat(RED4ext::IScriptable*, RED4ext::CStackFrame* aFrame, void*, co
 {
     aFrame->code++;
     g_lastBeat = GetTickCount64();
+    g_lastBeatUnix = static_cast<int64_t>(std::time(nullptr));
     g_beatSeen = true;
 }
 
@@ -246,6 +276,13 @@ void Fn_LastExit(RED4ext::IScriptable*, RED4ext::CStackFrame* aFrame, RED4ext::C
     aFrame->code++;
     if (aOut)
         *aOut = RED4ext::CString(g_lastExit.c_str());
+}
+
+void Fn_LastBeat(RED4ext::IScriptable*, RED4ext::CStackFrame* aFrame, RED4ext::CString* aOut, const RED4ext::rtti::IType*)
+{
+    aFrame->code++;
+    if (aOut)
+        *aOut = RED4ext::CString(g_prevLastBeat.c_str());
 }
 
 void RegisterTypes()
@@ -271,6 +308,7 @@ void PostRegisterTypes()
     add("IronmanLite_Sign;String", "IronmanLite_Sign", &Fn_Sign, "String", "String");
     add("IronmanLite_Heartbeat", "IronmanLite_Heartbeat", &Fn_Heartbeat, nullptr, nullptr);
     add("IronmanLite_LastExit", "IronmanLite_LastExit", &Fn_LastExit, "String", nullptr);
+    add("IronmanLite_LastBeat", "IronmanLite_LastBeat", &Fn_LastBeat, "String", nullptr);
 }
 
 std::filesystem::path ModuleDir(HMODULE module)
@@ -292,7 +330,11 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
         g_sdk = aSdk;
 
         g_sessionFile = ModuleDir(aHandle) / "session.txt";
-        g_lastExit = ClassifyPrevious(ReadFileText(g_sessionFile));
+        {
+            const std::string previous = ReadFileText(g_sessionFile);
+            g_lastExit = ClassifyPrevious(previous);
+            g_prevLastBeat = ReadValue(previous, "beat");
+        }
         WriteSession("running");
 
         std::string msg = std::string("Ironman Lite native ") + kVersion + " loaded. Previous session: " + g_lastExit +
@@ -328,7 +370,7 @@ RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* aInfo)
 {
     aInfo->name = L"IronmanLite";
     aInfo->author = L"Ironman Lite";
-    aInfo->version = RED4EXT_V1_SEMVER(1, 0, 0);
+    aInfo->version = RED4EXT_V1_SEMVER(1, 1, 0);
     // Doesn't depend on a specific game build, so it keeps loading after patches.
     aInfo->runtime = RED4EXT_V1_RUNTIME_VERSION_INDEPENDENT;
     aInfo->sdk = RED4EXT_V1_SDK_VERSION_CURRENT;
