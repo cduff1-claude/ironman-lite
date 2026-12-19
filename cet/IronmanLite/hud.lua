@@ -10,6 +10,7 @@ local Hud = {}
 local POSITIONS = {
     { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95 },
     { name = "Above phone (bottom left)", anchor = "BottomLeft", x = 70, y = 470, raise = 0 },
+    { name = "Right of stamina bar (clear of calls)", anchor = "TopLeft", x = 850, y = 160, raise = 0 },
 }
 local RAISE_DELAY = 3 -- seconds the bars must stay hidden before moving up
 Hud.POSITIONS = POSITIONS
