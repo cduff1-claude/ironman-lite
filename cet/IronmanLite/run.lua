@@ -603,7 +603,16 @@ function Run.hudState()
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
     local mode = player:IsReplacer() and "johnny" or (state.armed and "primed" or "stable")
-    return { visible = true, text = text, mode = mode }
+    -- The game shows the health and stamina bars when V is hurt, tired or in combat.
+    local barsHidden = false
+    pcall(function()
+        local pools = Game.GetStatPoolsSystem()
+        local id = player:GetEntityID()
+        local health = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, true) or 0
+        local stamina = pools:GetStatPoolValue(id, gamedataStatPoolType.Stamina, true) or 0
+        barsHidden = health >= 99.5 and stamina >= 99.5 and not state.inCombatNow
+    end)
+    return { visible = true, text = text, mode = mode, barsHidden = barsHidden }
 end
 
 function Run.isActive()

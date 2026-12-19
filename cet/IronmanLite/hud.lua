@@ -6,10 +6,12 @@ local Ledger = require("ledger")
 
 local Hud = {}
 
+-- raise: how far the indicator moves up while the health and stamina bars are hidden.
 local POSITIONS = {
-    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215 },
-    { name = "Above phone (bottom left)", anchor = "BottomLeft", x = 70, y = 470 },
+    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95 },
+    { name = "Above phone (bottom left)", anchor = "BottomLeft", x = 70, y = 470, raise = 0 },
 }
+local RAISE_DELAY = 3 -- seconds the bars must stay hidden before moving up
 Hud.POSITIONS = POSITIONS
 
 -- Colours come from the game's own UI theme (the same style the HUD uses), so they glow
@@ -28,6 +30,8 @@ local FONT = "base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily"
 local widget = nil
 local window = nil
 local lastText, lastMode, lastVisible = nil, nil, nil
+local raised = false
+local hiddenFor = 0
 local timer = 0
 local failedLogged = false
 
@@ -57,6 +61,7 @@ local function applyLayout()
     local pos = POSITIONS[pref("hud_position", 1)] or POSITIONS[1]
     local x = pos.x + pref("hud_nudge_x", 0)
     local y = pos.y + pref("hud_nudge_y", 0)
+    if raised and pref("hud_follow_bars", 1) == 1 then y = y - pos.raise end
     pcall(function()
         widget:SetAnchor(inkEAnchor[pos.anchor])
         if pos.anchor == "BottomLeft" then
@@ -90,7 +95,8 @@ local function create()
         return false
     end
     lastText, lastMode, lastVisible = nil, nil, nil
-    applyLayout()
+    raised, hiddenFor = false, 0
+    Hud.relayout()
     log("indicator created.")
     return true
 end
@@ -124,6 +130,9 @@ end
 
 function Hud.relayout()
     applyLayout()
+    if widget then
+        pcall(function() widget:SetOpacity(pref("hud_brightness", 80) / 100) end)
+    end
 end
 
 -- state: { visible = bool, text = "2 / 3", mode = "primed" | "stable" | "johnny" }
@@ -150,6 +159,14 @@ function Hud.update(delta, getState)
         if state.text ~= lastText then
             widget:SetText(state.text)
             lastText = state.text
+        end
+        -- Follow the health/stamina bars: move up once they've been hidden for a moment.
+        local barsHidden = state.barsHidden == true
+        hiddenFor = barsHidden and (hiddenFor + 0.25) or 0
+        local wantRaised = hiddenFor >= RAISE_DELAY
+        if wantRaised ~= raised then
+            raised = wantRaised
+            applyLayout()
         end
         if state.mode ~= lastMode then
             applyColour(state.mode)

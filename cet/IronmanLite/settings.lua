@@ -119,6 +119,18 @@ function Settings.init()
             Ledger.setPref("hud_nudge_y", v)
             Hud.relayout()
         end)
+    ns.addSwitch(SD, "Indicator follows health bar",
+        "Under stamina bar only: moves the indicator up while the health and stamina bars are hidden.",
+        Ledger.getPref("hud_follow_bars", 1) == 1, true, function(on)
+            Ledger.setPref("hud_follow_bars", on and 1 or 0)
+            Hud.relayout()
+        end)
+    ns.addRangeInt(SD, "Indicator brightness",
+        "Tones down the indicator and its glow.",
+        30, 100, 5, Ledger.getPref("hud_brightness", 80), 80, function(v)
+            Ledger.setPref("hud_brightness", v)
+            Hud.relayout()
+        end)
     ns.addSwitch(SD, "Message when backup is primed",
         "Shows 'Relic: Engram backup primed' when combat (or, on Medium and Hard, a police chase) starts. Off by default, as the indicator turns red.",
         Ledger.getPref("show_primed", 0) == 1, false, function(on)
