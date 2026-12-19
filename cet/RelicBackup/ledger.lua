@@ -1,0 +1,198 @@
+-- Relic Backup: external ledger
+-- Lives outside the save, in this mod's own SQLite database (db.sqlite3 in the mod folder).
+-- Deaths recorded here apply to every save of a run, so reloading never brings a life back.
+--
+-- Every event is chained to the previous one by a hash. Stage 1 uses a placeholder hash;
+-- stage 2 moves signing into the native plugin so the key isn't readable here.
+
+local Native = require("native")
+
+local Ledger = {}
+
+local CHAIN_SALT = "relicbackup-stage1-placeholder"
+
+-- 32-bit FNV-1a, computed without exceeding Lua's exact integer range.
+local function fnv1a(s)
+    local h = 2166136261
+    for i = 1, #s do
+        h = bit32.bxor(h, s:byte(i))
+        -- h * 16777619 mod 2^32, where 16777619 = 2^24 + 403
+        h = (bit32.lshift(h, 24) + h * 403) % 4294967296
+    end
+    return string.format("%08x", h)
+end
+
+local function payload(prev, runId, ts, kind, level)
+    return table.concat({ prev, runId, ts, kind, level }, "|")
+end
+
+-- Signed by the native plugin ("n") when it's loaded, otherwise the fallback hash ("f").
+local function sign(prev, runId, ts, kind, level)
+    local data = payload(prev, runId, ts, kind, level)
+    local sig = Native.sign(data)
+    if sig then return sig, "n" end
+    return fnv1a(CHAIN_SALT .. "|" .. data), "f"
+end
+
+-- true = valid, false = broken, nil = can't check here (native signature, plugin missing)
+local function checkSig(row, prev)
+    local data = payload(prev, row.run_id, row.ts, row.kind, row.level)
+    if row.sigtype == "n" then
+        local sig = Native.sign(data)
+        if not sig then return nil end
+        return sig == row.hash
+    end
+    return fnv1a(CHAIN_SALT .. "|" .. data) == row.hash
+end
+
+local KINDS = {
+    start = true, death = true, restore = true, flatline = true, forfeit = true, unverified = true,
+    forgiven_crash = true, forgiven_hang = true, forgiven_allowance = true,
+}
+
+local function exec(sql)
+    local rc = db:exec(sql)
+    if rc ~= 0 then
+        spdlog.error(("[RelicBackup] SQL error %s: %s"):format(tostring(rc), sql))
+    end
+    return rc == 0
+end
+
+function Ledger.init()
+    exec([[
+        CREATE TABLE IF NOT EXISTS runs (
+            run_id      INTEGER PRIMARY KEY,
+            created     INTEGER NOT NULL,
+            status      TEXT    NOT NULL,
+            is_test     INTEGER NOT NULL,
+            difficulty  INTEGER NOT NULL,
+            start_level INTEGER NOT NULL
+        );
+    ]])
+    exec([[
+        CREATE TABLE IF NOT EXISTS events (
+            id     INTEGER PRIMARY KEY AUTOINCREMENT,
+            run_id INTEGER NOT NULL,
+            ts     INTEGER NOT NULL,
+            kind   TEXT    NOT NULL,
+            level  INTEGER NOT NULL,
+            prev   TEXT    NOT NULL,
+            hash   TEXT    NOT NULL
+        );
+    ]])
+    -- Stage 2: signature type column. Older rows used the fallback hash.
+    local hasSigType = false
+    for row in db:nrows("PRAGMA table_info(events)") do
+        if row.name == "sigtype" then hasSigType = true end
+    end
+    if not hasSigType then
+        exec("ALTER TABLE events ADD COLUMN sigtype TEXT NOT NULL DEFAULT 'f'")
+    end
+    -- Arming state survives a crash or a killed process: the next launch reads it.
+    exec([[
+        CREATE TABLE IF NOT EXISTS armed (
+            id         INTEGER PRIMARY KEY CHECK (id = 1),
+            run_id     INTEGER NOT NULL,
+            difficulty INTEGER NOT NULL,
+            bought     INTEGER NOT NULL,
+            level      INTEGER NOT NULL,
+            ts         INTEGER NOT NULL
+        );
+    ]])
+end
+
+function Ledger.setArmed(runId, difficulty, bought, level)
+    return exec(("INSERT OR REPLACE INTO armed (id, run_id, difficulty, bought, level, ts) VALUES (1, %d, %d, %d, %d, %d)")
+        :format(runId, difficulty, bought, level, os.time()))
+end
+
+function Ledger.clearArmed()
+    return exec("DELETE FROM armed")
+end
+
+function Ledger.getArmed()
+    for row in db:nrows("SELECT * FROM armed WHERE id = 1") do
+        return row
+    end
+    return nil
+end
+
+function Ledger.countKind(runId, kind)
+    if not KINDS[kind] then return 0 end
+    for row in db:nrows(("SELECT COUNT(*) AS n FROM events WHERE run_id = %d AND kind = '%s'"):format(runId, kind)) do
+        return row.n
+    end
+    return 0
+end
+
+function Ledger.getRun(runId)
+    for row in db:nrows(("SELECT * FROM runs WHERE run_id = %d"):format(runId)) do
+        return row
+    end
+    return nil
+end
+
+local function lastHash(runId)
+    for row in db:nrows(("SELECT hash FROM events WHERE run_id = %d ORDER BY id DESC LIMIT 1"):format(runId)) do
+        return row.hash
+    end
+    return "genesis"
+end
+
+function Ledger.addEvent(runId, kind, level)
+    if not KINDS[kind] then
+        spdlog.error("[RelicBackup] Unknown event kind: " .. tostring(kind))
+        return false
+    end
+    level = math.floor(level or 0)
+    local ts = os.time()
+    local prev = lastHash(runId)
+    local hash, sigtype = sign(prev, runId, ts, kind, level)
+    return exec(("INSERT INTO events (run_id, ts, kind, level, prev, hash, sigtype) VALUES (%d, %d, '%s', %d, '%s', '%s', '%s')")
+        :format(runId, ts, kind, level, prev, hash, sigtype))
+end
+
+function Ledger.createRun(runId, isTest, difficulty, level)
+    local ok = exec(("INSERT INTO runs (run_id, created, status, is_test, difficulty, start_level) VALUES (%d, %d, 'active', %d, %d, %d)")
+        :format(runId, os.time(), isTest and 1 or 0, difficulty, level))
+    if ok then
+        Ledger.addEvent(runId, "start", level)
+    end
+    return ok
+end
+
+local STATUSES = { active = true, flatlined = true, forfeit = true, unverified = true, survived = true }
+
+function Ledger.setStatus(runId, status)
+    if not STATUSES[status] then return false end
+    return exec(("UPDATE runs SET status = '%s' WHERE run_id = %d"):format(status, runId))
+end
+
+-- Net deaths: recorded deaths minus test-build restores.
+function Ledger.countDeaths(runId)
+    local deaths, restores = 0, 0
+    for row in db:nrows(("SELECT kind, COUNT(*) AS n FROM events WHERE run_id = %d AND kind IN ('death', 'restore') GROUP BY kind"):format(runId)) do
+        if row.kind == "death" then deaths = row.n else restores = row.n end
+    end
+    return math.max(0, deaths - restores), deaths
+end
+
+-- Recomputes the chain. Any edited, removed or reordered event breaks it.
+-- Native-signed events can only be checked while the plugin is loaded; without it they're skipped.
+function Ledger.verify(runId)
+    local prev = "genesis"
+    local count = 0
+    for row in db:nrows(("SELECT * FROM events WHERE run_id = %d ORDER BY id ASC"):format(runId)) do
+        count = count + 1
+        local ok = checkSig(row, prev)
+        if row.prev ~= prev or ok == false then
+            spdlog.error(("[RelicBackup] Ledger chain broken for run %d at event %d"):format(runId, row.id))
+            return false
+        end
+        prev = row.hash
+    end
+    -- A run with no events at all has had its history deleted.
+    return count > 0
+end
+
+return Ledger

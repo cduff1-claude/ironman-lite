@@ -1,0 +1,4 @@
+plugin/src/KeyMaterial.hpp
+build/
+*.sqlite3
+*.log

@@ -1,0 +1,65 @@
+-- Relic Backup
+-- Stage 1: core loop (run ID in quest facts, external ledger, death detection, lives on load).
+-- Stage 2: native plugin bridge (signing, crash/freeze detection) and rage-quit protection.
+
+local Config = require("config")
+local Ledger = require("ledger")
+local Native = require("native")
+local Run = require("run")
+local Settings = require("settings")
+local GameSession = require("lib/GameSession")
+local Cron = require("lib/Cron")
+
+local pendingEvaluate = nil
+
+local function scheduleEvaluate()
+    Run.markLoaded()
+    if pendingEvaluate then Cron.Halt(pendingEvaluate) end
+    pendingEvaluate = Cron.After(Config.LOAD_MESSAGE_DELAY, function()
+        pendingEvaluate = nil
+        if GameSession.IsLoaded() then
+            Run.evaluate(true)
+        end
+    end)
+end
+
+registerForEvent("onInit", function()
+    spdlog.info(("[RelicBackup] %s initialising (test build: %s)"):format(Config.VERSION, tostring(Config.DEV)))
+
+    Ledger.init()
+    Native.init()
+
+    if GameSession.IsLoaded() then
+        -- CET was reloaded mid-game: the armed state belongs to this process, not a previous one.
+        Ledger.clearArmed()
+    else
+        Run.resolveLeftoverArm()
+    end
+
+    GameSession.OnStart(function() scheduleEvaluate() end)
+    GameSession.OnEnd(function()
+        Run.onLeaveSession("session ended")
+        Run.markLoaded()
+        Settings.refresh()
+    end)
+
+    -- Two death signals; Run.onDeath counts only one per life.
+    GameSession.OnDeath(function() Run.onDeath("GameSession") end)
+    Observe("PlayerPuppet", "OnDeath", function() Run.onDeath("PlayerPuppet.OnDeath") end)
+
+    Settings.init()
+
+    if GameSession.IsLoaded() then
+        scheduleEvaluate()
+    end
+end)
+
+registerForEvent("onUpdate", function(delta)
+    Native.heartbeat()
+    Cron.Update(delta)
+    Run.pollArming(delta)
+end)
+
+registerForEvent("onShutdown", function()
+    Run.onLeaveSession("game closed")
+end)
