@@ -28,6 +28,7 @@ local pendingMessages = {}
 
 local function log(msg)
     spdlog.info("[IronmanLite] " .. msg)
+    if Config.DEV then Ledger.debug(msg) end
 end
 
 local function quests()
@@ -86,6 +87,7 @@ end
 
 -- Called a few seconds after every load (and after CET reloads mid-game).
 function Run.markLoaded()
+    if Config.DEV then Ledger.debug("Session boundary (markLoaded)") end
     state.active = false
     state.deathHandled = false
     state.loadTime = os.time()
@@ -193,8 +195,21 @@ local function inCombat(player)
     return bb:GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat)
 end
 
+-- Effective health: normal health plus any overshield (the yellow bar from Adrenaline Rush),
+-- as a percentage of max health. Falls back to plain health if the overshield can't be read.
 local function healthPercent(player)
-    return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.Health, true) or 100
+    local pools = Game.GetStatPoolsSystem()
+    local id = player:GetEntityID()
+    local plain = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, true) or 100
+    local ok, effective, shield = pcall(function()
+        local hp = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, false)
+        local max = pools:GetStatPoolMaxPointValue(id, gamedataStatPoolType.Health)
+        local os_ = pools:GetStatPoolValue(id, gamedataStatPoolType.Overshield, false) or 0
+        if not max or max <= 0 then return nil, 0 end
+        return (hp + os_) / max * 100, os_
+    end)
+    if ok and effective then return effective, plain, shield end
+    return plain, plain, 0
 end
 
 function Run.disarm()
@@ -218,10 +233,29 @@ function Run.pollArming(delta)
     end
 
     playerLevel() -- keeps the cached level current
-    local ok, danger = pcall(function()
-        return inCombat(player) and healthPercent(player) < Config.ARM_HP_PERCENT
+    local ok, combat, effective, plain, shield = pcall(function()
+        local c = inCombat(player)
+        local e, p, sh = healthPercent(player)
+        return c, e, p, sh
     end)
-    if not ok then return end
+    if not ok then
+        if Config.DEV and not state.armErrorLogged then
+            state.armErrorLogged = true
+            log("Arming check failed: " .. tostring(combat))
+        end
+        return
+    end
+    local danger = combat and effective < Config.ARM_HP_PERCENT
+
+    -- Test build: log every change in combat state or crossing of the threshold.
+    if Config.DEV then
+        local below = effective < Config.ARM_HP_PERCENT
+        if combat ~= state.lastCombat or below ~= state.lastBelow then
+            state.lastCombat, state.lastBelow = combat, below
+            log(("Arming inputs: combat=%s health=%.0f%% shield=%.0f effective=%.0f%%"):format(
+                tostring(combat), plain or 0, shield or 0, effective or 0))
+        end
+    end
 
     if danger then
         state.armHold = Config.ARM_HOLD_SECONDS

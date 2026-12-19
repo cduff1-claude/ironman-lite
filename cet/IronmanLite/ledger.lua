@@ -88,6 +88,13 @@ function Ledger.init()
     if not hasSigType then
         exec("ALTER TABLE events ADD COLUMN sigtype TEXT NOT NULL DEFAULT 'f'")
     end
+    exec([[
+        CREATE TABLE IF NOT EXISTS debug (
+            id  INTEGER PRIMARY KEY AUTOINCREMENT,
+            ts  INTEGER NOT NULL,
+            msg TEXT    NOT NULL
+        );
+    ]])
     -- Arming state survives a crash or a killed process: the next launch reads it.
     exec([[
         CREATE TABLE IF NOT EXISTS armed (
@@ -99,6 +106,14 @@ function Ledger.init()
             ts         INTEGER NOT NULL
         );
     ]])
+end
+
+-- Test-build diagnostics. Written straight to the database, so they survive the game being
+-- killed (CET's own log file is lost then).
+function Ledger.debug(msg)
+    local safe = tostring(msg):gsub("'", "''")
+    exec(("INSERT INTO debug (ts, msg) VALUES (%d, '%s')"):format(os.time(), safe))
+    exec("DELETE FROM debug WHERE id <= (SELECT MAX(id) FROM debug) - 500")
 end
 
 function Ledger.setArmed(runId, difficulty, bought, level)
