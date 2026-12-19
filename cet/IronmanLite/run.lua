@@ -18,6 +18,7 @@ local state = {
     armed = false,
     armHold = 0,
     armPollTimer = 0,
+    lastArmWarning = -1000,
 }
 
 -- Messages about something that happened while the run wasn't loaded (for example a death
@@ -219,6 +220,11 @@ function Run.pollArming(delta)
             state.armed = true
             Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
             log("Armed: in combat below " .. Config.ARM_HP_PERCENT .. "% health.")
+            local now = os.time()
+            if now - state.lastArmWarning >= Config.ARM_WARNING_COOLDOWN then
+                state.lastArmWarning = now
+                GameHUD.ShowWarning("Engram unstable. Leaving now costs a backup.", 4)
+            end
         end
     elseif state.armed then
         state.armHold = state.armHold - elapsed

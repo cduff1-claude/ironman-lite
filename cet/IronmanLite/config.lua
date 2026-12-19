@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.2.1-stage2",
+    VERSION = "0.2.2-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -21,6 +21,8 @@ return {
     ARM_HP_PERCENT = 30,
     ARM_HOLD_SECONDS = 3,
     ARM_POLL_SECONDS = 0.25,
+    -- On-screen warning when V becomes armed, shown at most once per this many seconds.
+    ARM_WARNING_COOLDOWN = 30,
 
     -- Difficulty presets. Index matters: it's what gets stored in the save.
     PRESETS = {
