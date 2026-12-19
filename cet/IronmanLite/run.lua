@@ -29,6 +29,9 @@ local state = {
 -- from quitting while armed), shown the next time a save of that run loads.
 local pendingMessages = {}
 
+-- Test build only: plain diagnostic notices, shown for a minute at the next load of any save.
+local pendingDiagnostics = {}
+
 local function log(msg)
     spdlog.info("[IronmanLite] " .. msg)
     if Config.DEV then Ledger.debug(msg) end
@@ -100,6 +103,11 @@ function Run.evaluate(showMessage)
     state.active = false
     state.deathHandled = false
     state.runId = getFact(Config.FACT.run)
+
+    if showMessage and #pendingDiagnostics > 0 then
+        GameHUD.ShowWarning(table.concat(pendingDiagnostics, "  |  "), 60)
+        pendingDiagnostics = {}
+    end
 
     local pending = pendingMessages[state.runId]
     if pending then
@@ -368,7 +376,11 @@ function Run.resolveLeftoverArm()
     -- One that lagged the game's last heartbeat was left behind by a bug: ignore it.
     local beat = Native.lastBeat()
     if beat and row.ts < beat - Config.ARM_STALE_SECONDS then
-        log(("Leftover primed state is stale (%ds older than the last heartbeat): ignored."):format(beat - row.ts))
+        local msg = ("Leftover primed state is stale (%ds older than the last heartbeat): ignored."):format(beat - row.ts)
+        log(msg)
+        if Config.DEV then
+            table.insert(pendingDiagnostics, ("[Ironman Lite test build] Last session ended with a stale primed state for run %d (%ds out of date). Not counted. Likely a missed disarm: please report it."):format(row.run_id, beat - row.ts))
+        end
         return
     end
 
