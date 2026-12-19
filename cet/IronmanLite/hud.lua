@@ -12,15 +12,22 @@ local POSITIONS = {
 }
 Hud.POSITIONS = POSITIONS
 
--- Approximations of the HUD theme's red and blue (HDR values, as the game uses).
-local COLOR_PRIMED = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 }
-local COLOR_STABLE = { Red = 0.3686, Green = 0.9647, Blue = 1.1000, Alpha = 1.0 }
+-- Colours come from the game's own UI theme (the same style the HUD uses), so they glow
+-- and follow HUD colour mods. The fixed values are only a fallback if binding fails.
+local THEME_STYLE = "base\\gameplay\\gui\\common\\main_colors.inkstyle"
+local THEME = { primed = "MainColors.Red", stable = "MainColors.Blue" }
+local FALLBACK = {
+    primed = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 },
+    stable = { Red = 0.3686, Green = 0.9647, Blue = 1.1000, Alpha = 1.0 },
+    johnny = { Red = 0.45, Green = 0.45, Blue = 0.45, Alpha = 0.85 },
+}
+local themeOk = nil -- nil = untried, true/false after the first attempt
 
 local FONT = "base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily"
 
 local widget = nil
 local window = nil
-local lastText, lastPrimed, lastVisible = nil, nil, nil
+local lastText, lastMode, lastVisible = nil, nil, nil
 local timer = 0
 local failedLogged = false
 
@@ -82,10 +89,30 @@ local function create()
         end
         return false
     end
-    lastText, lastPrimed, lastVisible = nil, nil, nil
+    lastText, lastMode, lastVisible = nil, nil, nil
     applyLayout()
     log("indicator created.")
     return true
+end
+
+local function applyColour(mode)
+    if mode ~= "johnny" and themeOk ~= false then
+        local ok, err = pcall(function()
+            widget:SetStyle(THEME_STYLE)
+            widget:BindProperty(CName.new("tintColor"), CName.new(THEME[mode]))
+        end)
+        if themeOk == nil then
+            themeOk = ok
+            log(ok and "using the game's theme colours." or ("theme colours unavailable, using fallback: " .. tostring(err)))
+        end
+        if ok then return end
+    end
+    pcall(function()
+        widget:UnbindProperty(CName.new("tintColor"))
+    end)
+    pcall(function()
+        widget:SetTintColor(HDRColor.new(FALLBACK[mode]))
+    end)
 end
 
 -- Called after each load: the HUD is rebuilt, so the widget is too.
@@ -99,7 +126,7 @@ function Hud.relayout()
     applyLayout()
 end
 
--- state: { visible = bool, text = "2 / 3", primed = bool }
+-- state: { visible = bool, text = "2 / 3", mode = "primed" | "stable" | "johnny" }
 function Hud.update(delta, getState)
     timer = timer + delta
     if timer < 0.25 then return end
@@ -124,9 +151,9 @@ function Hud.update(delta, getState)
             widget:SetText(state.text)
             lastText = state.text
         end
-        if state.primed ~= lastPrimed then
-            widget:SetTintColor(HDRColor.new(state.primed and COLOR_PRIMED or COLOR_STABLE))
-            lastPrimed = state.primed
+        if state.mode ~= lastMode then
+            applyColour(state.mode)
+            lastMode = state.mode
         end
     end)
 end

@@ -597,12 +597,13 @@ end
 -- For the HUD indicator.
 function Run.hudState()
     local player = Game.GetPlayer()
-    if not state.active or not player or player:IsReplacer() then
+    if not state.active or not player then
         return { visible = false }
     end
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
-    return { visible = true, text = text, primed = state.armed }
+    local mode = player:IsReplacer() and "johnny" or (state.armed and "primed" or "stable")
+    return { visible = true, text = text, mode = mode }
 end
 
 function Run.isActive()
