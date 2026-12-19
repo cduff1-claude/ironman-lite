@@ -1,4 +1,4 @@
--- Relic Backup
+-- Ironman Lite
 -- Stage 1: core loop (run ID in quest facts, external ledger, death detection, lives on load).
 -- Stage 2: native plugin bridge (signing, crash/freeze detection) and rage-quit protection.
 
@@ -24,7 +24,7 @@ local function scheduleEvaluate()
 end
 
 registerForEvent("onInit", function()
-    spdlog.info(("[RelicBackup] %s initialising (test build: %s)"):format(Config.VERSION, tostring(Config.DEV)))
+    spdlog.info(("[IronmanLite] %s initialising (test build: %s)"):format(Config.VERSION, tostring(Config.DEV)))
 
     Ledger.init()
     Native.init()

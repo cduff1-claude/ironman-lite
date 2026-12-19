@@ -1,4 +1,4 @@
--- Relic Backup: settings page (Native Settings UI, in the game's settings menu)
+-- Ironman Lite: settings page (Native Settings UI, in the game's settings menu)
 -- Stage 1 only has run controls. Difficulty and custom settings come in stage 3.
 --
 -- Native Settings UI has no text labels, and the HUD is hidden while the menu is open,
@@ -13,7 +13,7 @@ local GameSession = require("lib/GameSession")
 local Settings = {}
 
 local ns = nil
-local RUN_PATH = "/relicbackup/run"
+local RUN_PATH = "/ironmanlite/run"
 
 local selectedPreset = Config.DEFAULT_PRESET
 local forfeitArmedAt = 0
@@ -61,7 +61,7 @@ function Settings.refresh()
 end
 
 local function report(msg)
-    spdlog.info("[RelicBackup] " .. msg)
+    spdlog.info("[IronmanLite] " .. msg)
     lastAction = { short = firstSentence(msg), full = msg }
     Settings.refresh()
 end
@@ -69,11 +69,11 @@ end
 function Settings.init()
     ns = GetMod("nativeSettings")
     if not ns then
-        spdlog.error("[RelicBackup] Native Settings UI not found; settings page unavailable.")
+        spdlog.error("[IronmanLite] Native Settings UI not found; settings page unavailable.")
         return
     end
 
-    ns.addTab("/relicbackup", "Relic Backup")
+    ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
 
     ns.addButton(RUN_PATH, "Forfeit run",
@@ -90,18 +90,18 @@ function Settings.init()
         end)
 
     if Config.DEV then
-        ns.addSubcategory("/relicbackup/test", "Test build")
+        ns.addSubcategory("/ironmanlite/test", "Test build")
 
         local names = {}
         for i, p in ipairs(Config.PRESETS) do names[i] = ("%s (%d lives)"):format(p.name, p.lives) end
 
-        ns.addSelectorString("/relicbackup/test", "Difficulty for test run",
+        ns.addSelectorString("/ironmanlite/test", "Difficulty for test run",
             "Difficulty used when starting a test run on this save.",
             names, selectedPreset, Config.DEFAULT_PRESET, function(index)
                 selectedPreset = index
             end)
 
-        ns.addButton("/relicbackup/test", "Start test run on this save",
+        ns.addButton("/ironmanlite/test", "Start test run on this save",
             "Starts a hardcore run on the loaded save, flagged as a Test run. Save afterwards to keep it.",
             "Start", 45, function()
                 if not inGame() then return report("Load a save first.") end
@@ -109,7 +109,7 @@ function Settings.init()
                 report(msg)
             end)
 
-        ns.addButton("/relicbackup/test", "Restore one life",
+        ns.addButton("/ironmanlite/test", "Restore one life",
             "Undoes one counted death for this run, including the one that ended it. Test build only.",
             "Restore", 45, function()
                 if not inGame() then return report("Load a save first.") end

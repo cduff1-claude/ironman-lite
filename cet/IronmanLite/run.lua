@@ -1,4 +1,4 @@
--- Relic Backup: run logic
+-- Ironman Lite: run logic
 -- lives = starting lives + lives bought in this save - deaths in the ledger
 -- Lives can go negative. A death while lives are 0 or below ends the run.
 
@@ -25,7 +25,7 @@ local state = {
 local pendingMessages = {}
 
 local function log(msg)
-    spdlog.info("[RelicBackup] " .. msg)
+    spdlog.info("[IronmanLite] " .. msg)
 end
 
 local function quests()
@@ -104,7 +104,7 @@ function Run.evaluate(showMessage)
     if not run then
         state.statusText = "This save's run isn't in the ledger. Playing as a standard run."
         log(("Run %d not found in ledger."):format(state.runId))
-        if showMessage then GameHUD.ShowMessage("Relic Backup: run not found in ledger. Playing as a standard run.") end
+        if showMessage then GameHUD.ShowMessage("Ironman Lite: run not found in ledger. Playing as a standard run.") end
         return
     end
 
@@ -117,7 +117,7 @@ function Run.evaluate(showMessage)
     if run.status ~= "active" then
         state.statusText = ("Hardcore run ended (%s). Continuing as a standard run."):format(run.status)
         log(("Run %d is %s."):format(state.runId, run.status))
-        if showMessage then GameHUD.ShowMessage("Relic Backup: " .. state.statusText) end
+        if showMessage then GameHUD.ShowMessage("Ironman Lite: " .. state.statusText) end
         return
     end
 

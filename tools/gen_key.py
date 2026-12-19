@@ -1,6 +1,6 @@
 """Generates plugin/src/KeyMaterial.hpp.
 
-The signing key comes from the RB_KEY environment variable (64 hex chars), which the
+The signing key comes from the IL_KEY environment variable (64 hex chars), which the
 GitHub build reads from a repository secret. Without it, a fixed development key is used
 and the plugin logs that it's running with the dev key.
 
@@ -10,9 +10,9 @@ stops casual inspection; it isn't meant to resist reverse engineering.
 import os, secrets, sys
 
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "plugin", "src", "KeyMaterial.hpp")
-hexkey = os.environ.get("RB_KEY", "").strip()
+hexkey = os.environ.get("IL_KEY", "").strip()
 dev = len(hexkey) != 64
-key = bytes.fromhex(hexkey) if not dev else b"relic-backup-development-key-000"
+key = bytes.fromhex(hexkey) if not dev else b"ironman-lite-development-key-000"
 mask = secrets.token_bytes(17)
 masked = bytes(k ^ mask[i % len(mask)] for i, k in enumerate(key))
 

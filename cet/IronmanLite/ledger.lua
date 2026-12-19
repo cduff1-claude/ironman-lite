@@ -1,4 +1,4 @@
--- Relic Backup: external ledger
+-- Ironman Lite: external ledger
 -- Lives outside the save, in this mod's own SQLite database (db.sqlite3 in the mod folder).
 -- Deaths recorded here apply to every save of a run, so reloading never brings a life back.
 --
@@ -9,7 +9,7 @@ local Native = require("native")
 
 local Ledger = {}
 
-local CHAIN_SALT = "relicbackup-stage1-placeholder"
+local CHAIN_SALT = "ironmanlite-stage1-placeholder"
 
 -- 32-bit FNV-1a, computed without exceeding Lua's exact integer range.
 local function fnv1a(s)
@@ -53,7 +53,7 @@ local KINDS = {
 local function exec(sql)
     local rc = db:exec(sql)
     if rc ~= 0 then
-        spdlog.error(("[RelicBackup] SQL error %s: %s"):format(tostring(rc), sql))
+        spdlog.error(("[IronmanLite] SQL error %s: %s"):format(tostring(rc), sql))
     end
     return rc == 0
 end
@@ -141,7 +141,7 @@ end
 
 function Ledger.addEvent(runId, kind, level)
     if not KINDS[kind] then
-        spdlog.error("[RelicBackup] Unknown event kind: " .. tostring(kind))
+        spdlog.error("[IronmanLite] Unknown event kind: " .. tostring(kind))
         return false
     end
     level = math.floor(level or 0)
@@ -186,7 +186,7 @@ function Ledger.verify(runId)
         count = count + 1
         local ok = checkSig(row, prev)
         if row.prev ~= prev or ok == false then
-            spdlog.error(("[RelicBackup] Ledger chain broken for run %d at event %d"):format(runId, row.id))
+            spdlog.error(("[IronmanLite] Ledger chain broken for run %d at event %d"):format(runId, row.id))
             return false
         end
         prev = row.hash

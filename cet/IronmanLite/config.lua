@@ -1,8 +1,8 @@
--- Relic Backup: configuration
+-- Ironman Lite: configuration
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.2.0-stage2",
+    VERSION = "0.2.1-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -35,9 +35,9 @@ return {
     -- Quest fact names. Facts are signed 32-bit ints stored in the save by the game itself,
     -- so they survive a save being loaded and re-saved without this mod.
     FACT = {
-        run    = "relicbackup_run_id",
-        diff   = "relicbackup_difficulty",
-        bought = "relicbackup_lives_bought",
-        test   = "relicbackup_test_run",
+        run    = "ironmanlite_run_id",
+        diff   = "ironmanlite_difficulty",
+        bought = "ironmanlite_lives_bought",
+        test   = "ironmanlite_test_run",
     },
 }

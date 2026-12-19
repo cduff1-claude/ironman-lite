@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(RelicBackup LANGUAGES CXX)
+project(IronmanLite LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -14,6 +14,6 @@ FetchContent_Declare(
 set(RED4EXT_HEADER_ONLY ON CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(RED4ext.SDK)
 
-add_library(RelicBackup SHARED src/Main.cpp)
-target_link_libraries(RelicBackup PRIVATE RED4ext::SDK bcrypt)
-target_compile_definitions(RelicBackup PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)
+add_library(IronmanLite SHARED src/Main.cpp)
+target_link_libraries(IronmanLite PRIVATE RED4ext::SDK bcrypt)
+target_compile_definitions(IronmanLite PRIVATE WIN32_LEAN_AND_MEAN NOMINMAX UNICODE _UNICODE)

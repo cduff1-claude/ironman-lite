@@ -1,4 +1,4 @@
-// Relic Backup native plugin (RED4ext)
+// Ironman Lite native plugin (RED4ext)
 //
 // Does only Windows-level work, so it doesn't depend on game internals beyond RED4ext's
 // core scripting registration (which every framework relies on):
@@ -7,10 +7,10 @@
 //     by the process being killed. The CET side uses this to forgive crashes but not rage-quits.
 //
 // Script functions (callable from CET as Game.<name>, or from redscript):
-//   RelicBackup_Version() -> String
-//   RelicBackup_Sign(data: String) -> String       hex HMAC-SHA256
-//   RelicBackup_Heartbeat() -> Void                call every frame/tick from CET
-//   RelicBackup_LastExit() -> String               "clean" | "crash" | "hang" | "unknown" | "first"
+//   IronmanLite_Version() -> String
+//   IronmanLite_Sign(data: String) -> String       hex HMAC-SHA256
+//   IronmanLite_Heartbeat() -> Void                call every frame/tick from CET
+//   IronmanLite_LastExit() -> String               "clean" | "crash" | "hang" | "unknown" | "first"
 
 #include <RED4ext/RED4ext.hpp>
 #include <RED4ext/Scripting/Utils.hpp>
@@ -267,10 +267,10 @@ void PostRegisterTypes()
         rtti->RegisterFunction(func);
     };
 
-    add("RelicBackup_Version", "RelicBackup_Version", &Fn_Version, "String", nullptr);
-    add("RelicBackup_Sign;String", "RelicBackup_Sign", &Fn_Sign, "String", "String");
-    add("RelicBackup_Heartbeat", "RelicBackup_Heartbeat", &Fn_Heartbeat, nullptr, nullptr);
-    add("RelicBackup_LastExit", "RelicBackup_LastExit", &Fn_LastExit, "String", nullptr);
+    add("IronmanLite_Version", "IronmanLite_Version", &Fn_Version, "String", nullptr);
+    add("IronmanLite_Sign;String", "IronmanLite_Sign", &Fn_Sign, "String", "String");
+    add("IronmanLite_Heartbeat", "IronmanLite_Heartbeat", &Fn_Heartbeat, nullptr, nullptr);
+    add("IronmanLite_LastExit", "IronmanLite_LastExit", &Fn_LastExit, "String", nullptr);
 }
 
 std::filesystem::path ModuleDir(HMODULE module)
@@ -295,7 +295,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
         g_lastExit = ClassifyPrevious(ReadFileText(g_sessionFile));
         WriteSession("running");
 
-        std::string msg = std::string("Relic Backup native ") + kVersion + " loaded. Previous session: " + g_lastExit +
+        std::string msg = std::string("Ironman Lite native ") + kVersion + " loaded. Previous session: " + g_lastExit +
                           (kKeyIsDev ? " (DEV KEY)" : "");
         LogInfo(msg.c_str());
 
@@ -317,7 +317,7 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
         g_hangMarked = false;
         g_crashMarked = false;
         WriteSession("clean");
-        LogInfo("Relic Backup native unloaded cleanly.");
+        LogInfo("Ironman Lite native unloaded cleanly.");
         break;
     }
     }
@@ -326,8 +326,8 @@ RED4EXT_C_EXPORT bool RED4EXT_CALL Main(RED4ext::v1::PluginHandle aHandle, RED4e
 
 RED4EXT_C_EXPORT void RED4EXT_CALL Query(RED4ext::v1::PluginInfo* aInfo)
 {
-    aInfo->name = L"RelicBackup";
-    aInfo->author = L"Relic Backup";
+    aInfo->name = L"IronmanLite";
+    aInfo->author = L"Ironman Lite";
     aInfo->version = RED4EXT_V1_SEMVER(1, 0, 0);
     // Doesn't depend on a specific game build, so it keeps loading after patches.
     aInfo->runtime = RED4EXT_V1_RUNTIME_VERSION_INDEPENDENT;

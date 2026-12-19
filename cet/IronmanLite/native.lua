@@ -1,4 +1,4 @@
--- Relic Backup: bridge to the native plugin (red4ext/plugins/RelicBackup/RelicBackup.dll).
+-- Ironman Lite: bridge to the native plugin (red4ext/plugins/IronmanLite/IronmanLite.dll).
 -- Everything degrades gracefully if the plugin is missing: signing falls back to the
 -- in-Lua hash and crash forgiveness falls back to the per-run allowance.
 
@@ -16,13 +16,13 @@ local function call(name, ...)
 end
 
 function Native.init()
-    local version = call("RelicBackup_Version")
+    local version = call("IronmanLite_Version")
     available = version ~= nil and version ~= ""
     if available then
-        lastExit = call("RelicBackup_LastExit") or "unknown"
-        spdlog.info(("[RelicBackup] Native plugin %s found. Previous session: %s"):format(version, lastExit))
+        lastExit = call("IronmanLite_LastExit") or "unknown"
+        spdlog.info(("[IronmanLite] Native plugin %s found. Previous session: %s"):format(version, lastExit))
     else
-        spdlog.info("[RelicBackup] Native plugin not found: signing uses the fallback hash, crash forgiveness uses the allowance.")
+        spdlog.info("[IronmanLite] Native plugin not found: signing uses the fallback hash, crash forgiveness uses the allowance.")
     end
     return available
 end
@@ -38,13 +38,13 @@ end
 
 function Native.sign(data)
     if not available then return nil end
-    local sig = call("RelicBackup_Sign", data)
+    local sig = call("IronmanLite_Sign", data)
     if sig == nil or sig == "" then return nil end
     return sig
 end
 
 function Native.heartbeat()
-    if available then call("RelicBackup_Heartbeat") end
+    if available then call("IronmanLite_Heartbeat") end
 end
 
 return Native
