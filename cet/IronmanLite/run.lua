@@ -147,6 +147,14 @@ function Run.evaluate(showMessage)
     end
 
     state.active = true
+    local we = Ledger.getWantedExit(state.runId)
+    if we then
+        state.pendingWanted = { stars = we.stars, difficulty = we.difficulty, bought = we.bought, level = we.level,
+            deadline = os.time() + 6 }
+        log(("Checking the loaded save against a police chase left with %d star(s)."):format(we.stars))
+    else
+        state.pendingWanted = nil
+    end
     state.statusText = livesLine()
     log(("Run %d active. %s"):format(state.runId, state.statusText))
     if showMessage then GameHUD.ShowMessage(state.statusText) end
@@ -297,6 +305,34 @@ function Run.pollArming(delta)
     end
     state.checkFailures = 0
 
+    -- Settle a wanted exit: the loaded save must have at least as many stars as when V left.
+    if state.pendingWanted and state.active then
+        local level = wantedLevel(player)
+        local pw = state.pendingWanted
+        if level == nil then
+            log("Wanted exit: level unreadable, settled without a death.")
+            Ledger.clearWantedExit(state.runId)
+            state.pendingWanted = nil
+        elseif level >= pw.stars then
+            log(("Wanted exit settled: chase resumed with %d star(s) (left with %d)."):format(level, pw.stars))
+            Ledger.clearWantedExit(state.runId)
+            state.pendingWanted = nil
+        elseif os.time() >= pw.deadline then
+            Ledger.clearWantedExit(state.runId)
+            state.pendingWanted = nil
+            local flatlined, livesAfter = Run.recordDeath(state.runId, pw.difficulty, pw.bought, pw.level,
+                ("left a police chase with %d star(s), loaded a save with %d"):format(pw.stars, level))
+            if flatlined then
+                state.active = false
+                state.statusText = "Hardcore run over (flatlined). Playing on as a standard run."
+                GameHUD.ShowWarning("Relic: Connection to primed engram lost. FLATLINED. Hardcore run over.", 12)
+                Run.disarm(false)
+                return
+            end
+            GameHUD.ShowWarning(("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter), 10)
+        end
+    end
+
     -- Keep the primed state's timestamp fresh, so a stale one can be recognised later.
     if state.armed then
         state.armRefreshTimer = state.armRefreshTimer + elapsed
@@ -335,6 +371,7 @@ function Run.pollArming(delta)
         else
             wanted = level > 0
             state.wantedNow = wanted
+            state.wantedStars = level
             if Config.DEV and (level ~= state.lastWanted or source ~= state.lastWantedSource) then
                 state.lastWanted, state.lastWantedSource = level, source
                 log(("Wanted level: %d (read via %s)"):format(level, source))
@@ -359,7 +396,12 @@ function Run.pollArming(delta)
     if not state.armed then
         state.quietTime = 0
         arm(wanted and not combat and "wanted by the police." or "in combat.")
-        return
+        state.armReason = nil
+    end
+    local reason = (combat and "c" or "") .. (wanted and ("w" .. (state.wantedStars or 0)) or "")
+    if reason ~= state.armReason then
+        state.armReason = reason
+        Ledger.setArmedReason(combat, wanted and state.wantedStars or 0)
     end
 
     -- Stuck-combat release.
@@ -388,7 +430,13 @@ end
 
 -- The session is ending (loading a save, quitting to menu) or the game is closing.
 function Run.onLeaveSession(reason)
-    if state.active and state.armed and not state.deathHandled then
+    if state.active and state.armed and not state.deathHandled
+        and state.wantedNow and not state.inCombatNow and (state.wantedStars or 0) > 0 then
+        -- Primed only by police stars: settled by the stars on the next save of this run that loads.
+        state.deathHandled = true
+        Ledger.setWantedExit(state.runId, state.wantedStars, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
+        log(("Left a police chase with %d star(s) (%s): settled at the next load of this run."):format(state.wantedStars, reason))
+    elseif state.active and state.armed and not state.deathHandled then
         state.deathHandled = true
         local flatlined, livesAfter = Run.recordDeath(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought),
             playerLevel(), "left session while armed: " .. reason)
@@ -427,6 +475,13 @@ function Run.resolveLeftoverArm()
     if exit == "crash" or exit == "hang" then
         Ledger.addEvent(row.run_id, exit == "crash" and "forgiven_crash" or "forgiven_hang", row.level)
         pendingMessages[row.run_id] = "Relic: Sync interrupted by system fault. No backup used."
+        return
+    end
+
+    -- Primed only by police stars: same as leaving the chase normally.
+    if (row.combat or 1) == 0 and (row.stars or 0) > 0 then
+        Ledger.setWantedExit(row.run_id, row.stars, row.difficulty, row.bought, row.level)
+        log(("Game closed during a police chase (%d star(s)): settled at the next load of this run."):format(row.stars))
         return
     end
 

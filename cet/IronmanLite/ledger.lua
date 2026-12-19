@@ -80,6 +80,7 @@ function Ledger.init()
             hash   TEXT    NOT NULL
         );
     ]])
+    -- (armed table columns are checked after it's created below)
     -- Stage 2: signature type column. Older rows used the fallback hash.
     local hasSigType = false
     for row in db:nrows("PRAGMA table_info(events)") do
@@ -101,6 +102,17 @@ function Ledger.init()
             msg TEXT    NOT NULL
         );
     ]])
+    -- Leaving while primed only by police stars: settled when a save of that run next loads.
+    exec([[
+        CREATE TABLE IF NOT EXISTS wanted_exit (
+            run_id     INTEGER PRIMARY KEY,
+            stars      INTEGER NOT NULL,
+            difficulty INTEGER NOT NULL,
+            bought     INTEGER NOT NULL,
+            level      INTEGER NOT NULL,
+            ts         INTEGER NOT NULL
+        );
+    ]])
     -- Arming state survives a crash or a killed process: the next launch reads it.
     exec([[
         CREATE TABLE IF NOT EXISTS armed (
@@ -112,6 +124,7 @@ function Ledger.init()
             ts         INTEGER NOT NULL
         );
     ]])
+    Ledger._ensureArmedColumns()
 end
 
 -- Test-build diagnostics. Written straight to the database, so they survive the game being
@@ -121,6 +134,14 @@ function Ledger.debug(msg)
     exec(("INSERT INTO debug (ts, msg) VALUES (%d, '%s')"):format(os.time(), safe))
     exec("DELETE FROM debug WHERE id <= (SELECT MAX(id) FROM debug) - 500")
 end
+
+local function ensureArmedColumns()
+    local cols = {}
+    for row in db:nrows("PRAGMA table_info(armed)") do cols[row.name] = true end
+    if not cols.combat then exec("ALTER TABLE armed ADD COLUMN combat INTEGER NOT NULL DEFAULT 1") end
+    if not cols.stars then exec("ALTER TABLE armed ADD COLUMN stars INTEGER NOT NULL DEFAULT 0") end
+end
+Ledger._ensureArmedColumns = ensureArmedColumns
 
 function Ledger.setArmed(runId, difficulty, bought, level)
     return exec(("INSERT OR REPLACE INTO armed (id, run_id, difficulty, bought, level, ts) VALUES (1, %d, %d, %d, %d, %d)")
@@ -141,6 +162,27 @@ end
 
 function Ledger.setPref(key, value)
     return exec(("INSERT OR REPLACE INTO prefs (key, value) VALUES ('%s', %d)"):format(key, value))
+end
+
+-- Why the backup is primed, kept with the armed row so a killed game can be judged.
+function Ledger.setArmedReason(combat, stars)
+    return exec(("UPDATE armed SET combat = %d, stars = %d WHERE id = 1"):format(combat and 1 or 0, stars or 0))
+end
+
+function Ledger.setWantedExit(runId, stars, difficulty, bought, level)
+    return exec(("INSERT OR REPLACE INTO wanted_exit (run_id, stars, difficulty, bought, level, ts) VALUES (%d, %d, %d, %d, %d, %d)")
+        :format(runId, stars, difficulty, bought, level, os.time()))
+end
+
+function Ledger.getWantedExit(runId)
+    for row in db:nrows(("SELECT * FROM wanted_exit WHERE run_id = %d"):format(runId)) do
+        return row
+    end
+    return nil
+end
+
+function Ledger.clearWantedExit(runId)
+    return exec(("DELETE FROM wanted_exit WHERE run_id = %d"):format(runId))
 end
 
 function Ledger.clearArmed()
