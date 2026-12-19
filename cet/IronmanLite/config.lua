@@ -2,13 +2,14 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.3.0-stage2",
+    VERSION = "0.3.1-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
     DEV = true,
 
-    -- Deaths within this many seconds of a load don't count (death-loop protection).
+    -- Deaths within this many seconds of a load don't count (death-loop protection), and
+    -- nothing primes the backup during this time, so leaving again straight away is free.
     DEATH_GRACE_SECONDS = 10,
 
     -- Seconds to wait after a load before reading the save and showing the lives message,

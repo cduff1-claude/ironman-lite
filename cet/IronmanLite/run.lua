@@ -150,7 +150,7 @@ function Run.evaluate(showMessage)
     local we = Ledger.getWantedExit(state.runId)
     if we then
         state.pendingWanted = { stars = we.stars, difficulty = we.difficulty, bought = we.bought, level = we.level,
-            deadline = os.time() + 6 }
+            deadline = math.max(state.loadTime + Config.DEATH_GRACE_SECONDS, os.time() + 3) }
         log(("Checking the loaded save against a police chase left with %d star(s)."):format(we.stars))
     else
         state.pendingWanted = nil
@@ -325,11 +325,11 @@ function Run.pollArming(delta)
             if flatlined then
                 state.active = false
                 state.statusText = "Hardcore run over (flatlined). Playing on as a standard run."
-                GameHUD.ShowWarning("Relic: Connection to primed engram lost. FLATLINED. Hardcore run over.", 12)
+                GameHUD.ShowWarning("Relic: NCPD severed the primed engram. FLATLINED. Hardcore run over.", 12)
                 Run.disarm(false)
                 return
             end
-            GameHUD.ShowWarning(("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter), 10)
+            GameHUD.ShowWarning(("Relic: NCPD severed the primed engram. Backup used. %d remaining."):format(livesAfter), 10)
         end
     end
 
@@ -357,6 +357,13 @@ function Run.pollArming(delta)
     if Config.DEV and combat ~= state.lastCombat then
         state.lastCombat = combat
         log(("Combat state: %s (health %.0f%%)"):format(tostring(combat), health or 0))
+    end
+
+    -- Nothing primes during the grace period after a load, so a player can try several saves
+    -- (for example after a death mid-chase) without leaving one counting against them.
+    if os.time() - state.loadTime < Config.DEATH_GRACE_SECONDS then
+        if state.armed then Run.disarm(false) end
+        return
     end
 
     -- Medium and Hard: police stars keep the backup primed until they're lost.
