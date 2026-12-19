@@ -19,6 +19,7 @@ local state = {
     armHold = 0,
     armPollTimer = 0,
     lastArmWarning = -1000,
+    lastLevel = 0,
 }
 
 -- Messages about something that happened while the run wasn't loaded (for example a death
@@ -41,11 +42,18 @@ local function setFact(name, value)
     quests():SetFactStr(name, value)
 end
 
+-- While a session is ending the player may already be gone, so fall back to the last level seen.
 local function playerLevel()
     local player = Game.GetPlayer()
-    if not player then return 0 end
-    local level = Game.GetStatsSystem():GetStatValue(player:GetEntityID(), gamedataStatType.Level)
-    return math.floor(level or 0)
+    local level = 0
+    if player then
+        level = math.floor(Game.GetStatsSystem():GetStatValue(player:GetEntityID(), gamedataStatType.Level) or 0)
+    end
+    if level > 0 then
+        state.lastLevel = level
+        return level
+    end
+    return state.lastLevel
 end
 
 local function preset(index)
@@ -209,6 +217,7 @@ function Run.pollArming(delta)
         return
     end
 
+    playerLevel() -- keeps the cached level current
     local ok, danger = pcall(function()
         return inCombat(player) and healthPercent(player) < Config.ARM_HP_PERCENT
     end)
