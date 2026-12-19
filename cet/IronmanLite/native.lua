@@ -22,6 +22,7 @@ function Native.init()
         lastExit = call("IronmanLite_LastExit") or "unknown"
         spdlog.info(("[IronmanLite] Native plugin %s found. Previous session: %s"):format(version, lastExit))
     else
+        lastExit = nil
         spdlog.info("[IronmanLite] Native plugin not found: signing uses the fallback hash, crash forgiveness uses the allowance.")
     end
     return available

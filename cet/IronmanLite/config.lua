@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.2.5-stage2",
+    VERSION = "0.2.6-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -16,23 +16,22 @@ return {
     LOAD_MESSAGE_DELAY = 3,
 
     -- Rage-quit protection. V is "armed" while in combat, and stays armed this many seconds
-    -- after combat ends. Leaving the session while armed (loading a save, quitting to menu,
-    -- Alt-F4) counts as a death.
-    ARM_HOLD_SECONDS = 5,
+    -- after combat ends (or until the game is saved, if that's sooner). Leaving the session
+    -- while armed (loading a save, quitting to menu, Alt-F4) counts as a death.
+    ARM_HOLD_SECONDS = 3,
 
     -- Stuck-combat release: if the game keeps V "in combat" with nothing happening, V is
-    -- released once all of these hold: no health lost for this long, effective health
-    -- (health + overshield) at or above this percentage, and healing item charges full.
+    -- released once all of these hold: no health lost for this long, the regular health bar
+    -- full (overshield ignored), and healing item charges full.
     STALE_COMBAT_SECONDS = 60,
-    STALE_MIN_HEALTH = 95,
     ARM_POLL_SECONDS = 0.25,
     -- On-screen warning when V becomes armed, shown at most once per this many seconds.
     ARM_WARNING_COOLDOWN = 30,
 
     -- Difficulty presets. Index matters: it's what gets stored in the save.
     PRESETS = {
-        -- crashAllowance: exits while armed that the native plugin can't classify
-        -- (or every armed exit, if the plugin is missing) that are forgiven per run.
+        -- crashAllowance: only used if the native plugin is missing. Without it a crash can't be
+        -- told apart from a killed process, so this many exits while armed are forgiven per run.
         { key = "easy",   name = "Easy",   lives = 5, crashAllowance = 3 },
         { key = "medium", name = "Medium", lives = 3, crashAllowance = 2 },
         { key = "hard",   name = "Hard",   lives = 1, crashAllowance = 1 },

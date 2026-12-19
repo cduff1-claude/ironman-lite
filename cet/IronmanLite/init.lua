@@ -47,6 +47,12 @@ registerForEvent("onInit", function()
     GameSession.OnDeath(function() Run.onDeath("GameSession") end)
     Observe("PlayerPuppet", "OnDeath", function() Run.onDeath("PlayerPuppet.OnDeath") end)
 
+    -- Fires for manual saves, quicksaves and autosaves.
+    Observe("gameuiInGameMenuGameController", "OnSavingComplete", function(_, success)
+        if type(success) ~= "boolean" then success = _ end
+        if success then Run.onSaved() end
+    end)
+
     Settings.init()
 
     if GameSession.IsLoaded() then

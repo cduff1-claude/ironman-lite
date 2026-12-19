@@ -197,21 +197,9 @@ local function inCombat(player)
     return bb:GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat)
 end
 
--- Effective health: normal health plus any overshield (the yellow bar from Adrenaline Rush),
--- as a percentage of max health. Falls back to plain health if the overshield can't be read.
+-- Regular health bar as a percentage. Overshield (the yellow bar) is ignored.
 local function healthPercent(player)
-    local pools = Game.GetStatPoolsSystem()
-    local id = player:GetEntityID()
-    local plain = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, true) or 100
-    local ok, effective, shield = pcall(function()
-        local hp = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, false)
-        local max = pools:GetStatPoolMaxPointValue(id, gamedataStatPoolType.Health)
-        local os_ = pools:GetStatPoolValue(id, gamedataStatPoolType.Overshield, false) or 0
-        if not max or max <= 0 then return nil, 0 end
-        return (hp + os_) / max * 100, os_
-    end)
-    if ok and effective then return effective, plain, shield end
-    return plain, plain, 0
+    return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.Health, true) or 100
 end
 
 function Run.disarm()
@@ -257,10 +245,8 @@ function Run.pollArming(delta)
     end
 
     playerLevel() -- keeps the cached level current
-    local ok, combat, effective, plain, shield = pcall(function()
-        local c = inCombat(player)
-        local e, p, sh = healthPercent(player)
-        return c, e, p, sh
+    local ok, combat, health = pcall(function()
+        return inCombat(player), healthPercent(player)
     end)
     if not ok then
         if Config.DEV and not state.armErrorLogged then
@@ -272,19 +258,19 @@ function Run.pollArming(delta)
 
     -- Track health loss for the stuck-combat release.
     state.quietTime = (state.quietTime or 0) + elapsed
-    if state.lastEffective and effective < state.lastEffective - 0.5 then
+    if state.lastHealth and health < state.lastHealth - 0.5 then
         state.quietTime = 0
         if state.released then
             state.released = false
             log("Took damage after a release: combat counts again.")
         end
     end
-    state.lastEffective = effective
+    state.lastHealth = health
+    state.inCombatNow = combat
 
     if Config.DEV and combat ~= state.lastCombat then
         state.lastCombat = combat
-        log(("Combat state: %s (health %.0f%%, shield %.0f, effective %.0f%%)"):format(
-            tostring(combat), plain or 0, shield or 0, effective or 0))
+        log(("Combat state: %s (health %.0f%%)"):format(tostring(combat), health or 0))
     end
 
     if not combat then
@@ -306,15 +292,23 @@ function Run.pollArming(delta)
     end
 
     -- Stuck-combat release.
-    if state.quietTime >= Config.STALE_COMBAT_SECONDS and effective >= Config.STALE_MIN_HEALTH then
+    if state.quietTime >= Config.STALE_COMBAT_SECONDS and health >= 99.5 then
         local charges = healingChargesPercent(player)
         if charges == nil or charges >= 99.5 then
             state.released = true
             Run.disarm()
-            log(("Released from quiet combat (no damage for %.0fs, effective health %.0f%%, charges %s)."):format(
-                state.quietTime, effective, charges and ("%.0f%%"):format(charges) or "unreadable"))
+            log(("Released from quiet combat (no damage for %.0fs, health %.0f%%, charges %s)."):format(
+                state.quietTime, health, charges and ("%.0f%%"):format(charges) or "unreadable"))
             GameHUD.ShowWarning("Combat has gone quiet. Leaving won't cost a backup.", 5)
         end
+    end
+end
+
+-- A save after combat has ended (including a quicksave during the hold) ends arming at once.
+function Run.onSaved()
+    if state.armed and not state.inCombatNow then
+        log("Saved after combat: disarmed.")
+        Run.disarm()
     end
 end
 
@@ -356,7 +350,10 @@ function Run.resolveLeftoverArm()
         return
     end
 
-    if exit ~= "clean" then
+    -- Without the native plugin (exit == nil) a crash can't be told from a killed process,
+    -- so a small allowance applies. With it, an unclassified exit means the process was
+    -- killed while responsive, which counts.
+    if exit == nil then
         local used = Ledger.countKind(row.run_id, "forgiven_allowance")
         local allowance = preset(row.difficulty).crashAllowance or 0
         if used < allowance then
