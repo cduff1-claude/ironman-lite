@@ -209,6 +209,22 @@ local function inCombat(player)
     return bb:GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat)
 end
 
+-- Police wanted level (number of stars). Tries the HUD's wanted-bar data first, then the
+-- police system. Returns the level and which source worked, or nil if neither could be read.
+local function wantedLevel(player)
+    local ok, level = pcall(function()
+        local defs = Game.GetAllBlackboardDefs()
+        return Game.GetBlackboardSystem():Get(defs.UI_WantedBar):GetInt(defs.UI_WantedBar.CurrentWantedLevel)
+    end)
+    if ok and type(level) == "number" then return level, "hud" end
+    ok, level = pcall(function()
+        local prevention = Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem"))
+        return EnumInt(prevention:GetHeatStage())
+    end)
+    if ok and type(level) == "number" then return level, "prevention" end
+    return nil, nil
+end
+
 -- Regular health bar as a percentage. Overshield (the yellow bar) is ignored.
 local function healthPercent(player)
     return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.Health, true) or 100
@@ -307,7 +323,26 @@ function Run.pollArming(delta)
         log(("Combat state: %s (health %.0f%%)"):format(tostring(combat), health or 0))
     end
 
-    if not combat then
+    -- Medium and Hard: police stars keep the backup primed until they're lost.
+    local wanted = false
+    if preset(getFact(Config.FACT.diff)).wantedPrimes then
+        local level, source = wantedLevel(player)
+        if level == nil then
+            if not state.wantedUnreadableLogged then
+                state.wantedUnreadableLogged = true
+                log("Wanted level can't be read: police stars won't prime the backup.")
+            end
+        else
+            wanted = level > 0
+            state.wantedNow = wanted
+            if Config.DEV and (level ~= state.lastWanted or source ~= state.lastWantedSource) then
+                state.lastWanted, state.lastWantedSource = level, source
+                log(("Wanted level: %d (read via %s)"):format(level, source))
+            end
+        end
+    end
+
+    if not combat and not wanted then
         state.released = false
         if state.armed then
             state.armHold = state.armHold - elapsed
@@ -316,17 +351,19 @@ function Run.pollArming(delta)
         return
     end
 
-    if state.released then return end
+    -- The stuck-combat release never applies while the police are after V.
+    if state.released and not wanted then return end
+    if wanted then state.released = false end
 
     state.armHold = Config.ARM_HOLD_SECONDS
     if not state.armed then
         state.quietTime = 0
-        arm("in combat.")
+        arm(wanted and not combat and "wanted by the police." or "in combat.")
         return
     end
 
     -- Stuck-combat release.
-    if state.quietTime >= Config.STALE_COMBAT_SECONDS and health >= 99.5 then
+    if not wanted and state.quietTime >= Config.STALE_COMBAT_SECONDS and health >= 99.5 then
         local charges = healingChargesPercent(player)
         if charges == nil or charges >= 99.5 then
             state.released = true
@@ -339,7 +376,7 @@ end
 
 -- A save after combat has ended (including a quicksave during the hold) ends arming at once.
 function Run.onSaved()
-    if state.armed and not state.inCombatNow then
+    if state.armed and not state.inCombatNow and not state.wantedNow then
         log("Saved after combat: disarmed.")
         Run.disarm(true)
     end

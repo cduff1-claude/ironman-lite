@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.2.8-stage2",
+    VERSION = "0.2.9-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -36,9 +36,10 @@ return {
     PRESETS = {
         -- crashAllowance: only used if the native plugin is missing. Without it a crash can't be
         -- told apart from a killed process, so this many exits while armed are forgiven per run.
-        { key = "easy",   name = "Easy",   lives = 5, crashAllowance = 3 },
-        { key = "medium", name = "Medium", lives = 3, crashAllowance = 2 },
-        { key = "hard",   name = "Hard",   lives = 1, crashAllowance = 1 },
+        -- wantedPrimes: a police wanted level (1+ stars) keeps the backup primed until it's lost.
+        { key = "easy",   name = "Easy",   lives = 5, crashAllowance = 3, wantedPrimes = false },
+        { key = "medium", name = "Medium", lives = 3, crashAllowance = 2, wantedPrimes = true },
+        { key = "hard",   name = "Hard",   lives = 1, crashAllowance = 1, wantedPrimes = true },
     },
     DEFAULT_PRESET = 2,
 
