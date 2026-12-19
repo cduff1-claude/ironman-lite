@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.2.4-stage2",
+    VERSION = "0.2.5-stage2",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -15,11 +15,16 @@ return {
     -- so the HUD is ready to display it.
     LOAD_MESSAGE_DELAY = 3,
 
-    -- Rage-quit protection. V is "armed" while in combat below this health percentage, and
-    -- stays armed this many seconds after either condition ends. Leaving the session while
-    -- armed (loading a save, quitting to menu, Alt-F4) counts as a death.
-    ARM_HP_PERCENT = 30,
-    ARM_HOLD_SECONDS = 3,
+    -- Rage-quit protection. V is "armed" while in combat, and stays armed this many seconds
+    -- after combat ends. Leaving the session while armed (loading a save, quitting to menu,
+    -- Alt-F4) counts as a death.
+    ARM_HOLD_SECONDS = 5,
+
+    -- Stuck-combat release: if the game keeps V "in combat" with nothing happening, V is
+    -- released once all of these hold: no health lost for this long, effective health
+    -- (health + overshield) at or above this percentage, and healing item charges full.
+    STALE_COMBAT_SECONDS = 60,
+    STALE_MIN_HEALTH = 95,
     ARM_POLL_SECONDS = 0.25,
     -- On-screen warning when V becomes armed, shown at most once per this many seconds.
     ARM_WARNING_COOLDOWN = 30,

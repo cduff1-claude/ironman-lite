@@ -20,6 +20,8 @@ local state = {
     armPollTimer = 0,
     lastArmWarning = -1000,
     lastLevel = 0,
+    released = false,
+    quietTime = 0,
 }
 
 -- Messages about something that happened while the run wasn't loaded (for example a death
@@ -220,6 +222,27 @@ function Run.disarm()
     end
 end
 
+-- Healing item charges as a percentage (100 = full), or nil if it can't be read.
+local function healingChargesPercent(player)
+    local ok, value = pcall(function()
+        return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.HealingItemsCharges, true)
+    end)
+    if ok then return value end
+    return nil
+end
+
+local function arm(reason)
+    if state.armed then return end
+    state.armed = true
+    Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
+    log("Armed: " .. reason)
+    local now = os.time()
+    if now - state.lastArmWarning >= Config.ARM_WARNING_COOLDOWN then
+        state.lastArmWarning = now
+        GameHUD.ShowWarning("In combat. Leaving now costs a backup.", 4)
+    end
+end
+
 function Run.pollArming(delta)
     state.armPollTimer = state.armPollTimer + delta
     if state.armPollTimer < Config.ARM_POLL_SECONDS then return end
@@ -229,6 +252,7 @@ function Run.pollArming(delta)
     local player = Game.GetPlayer()
     if not state.active or state.deathHandled or not player or player:IsReplacer() then
         Run.disarm()
+        state.released = false
         return
     end
 
@@ -245,33 +269,52 @@ function Run.pollArming(delta)
         end
         return
     end
-    local danger = combat and effective < Config.ARM_HP_PERCENT
 
-    -- Test build: log every change in combat state or crossing of the threshold.
-    if Config.DEV then
-        local below = effective < Config.ARM_HP_PERCENT
-        if combat ~= state.lastCombat or below ~= state.lastBelow then
-            state.lastCombat, state.lastBelow = combat, below
-            log(("Arming inputs: combat=%s health=%.0f%% shield=%.0f effective=%.0f%%"):format(
-                tostring(combat), plain or 0, shield or 0, effective or 0))
+    -- Track health loss for the stuck-combat release.
+    state.quietTime = (state.quietTime or 0) + elapsed
+    if state.lastEffective and effective < state.lastEffective - 0.5 then
+        state.quietTime = 0
+        if state.released then
+            state.released = false
+            log("Took damage after a release: combat counts again.")
         end
     end
+    state.lastEffective = effective
 
-    if danger then
-        state.armHold = Config.ARM_HOLD_SECONDS
-        if not state.armed then
-            state.armed = true
-            Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
-            log("Armed: in combat below " .. Config.ARM_HP_PERCENT .. "% health.")
-            local now = os.time()
-            if now - state.lastArmWarning >= Config.ARM_WARNING_COOLDOWN then
-                state.lastArmWarning = now
-                GameHUD.ShowWarning("Engram unstable. Leaving now costs a backup.", 4)
-            end
+    if Config.DEV and combat ~= state.lastCombat then
+        state.lastCombat = combat
+        log(("Combat state: %s (health %.0f%%, shield %.0f, effective %.0f%%)"):format(
+            tostring(combat), plain or 0, shield or 0, effective or 0))
+    end
+
+    if not combat then
+        state.released = false
+        if state.armed then
+            state.armHold = state.armHold - elapsed
+            if state.armHold <= 0 then Run.disarm() end
         end
-    elseif state.armed then
-        state.armHold = state.armHold - elapsed
-        if state.armHold <= 0 then Run.disarm() end
+        return
+    end
+
+    if state.released then return end
+
+    state.armHold = Config.ARM_HOLD_SECONDS
+    if not state.armed then
+        state.quietTime = 0
+        arm("in combat.")
+        return
+    end
+
+    -- Stuck-combat release.
+    if state.quietTime >= Config.STALE_COMBAT_SECONDS and effective >= Config.STALE_MIN_HEALTH then
+        local charges = healingChargesPercent(player)
+        if charges == nil or charges >= 99.5 then
+            state.released = true
+            Run.disarm()
+            log(("Released from quiet combat (no damage for %.0fs, effective health %.0f%%, charges %s)."):format(
+                state.quietTime, effective, charges and ("%.0f%%"):format(charges) or "unreadable"))
+            GameHUD.ShowWarning("Combat has gone quiet. Leaving won't cost a backup.", 5)
+        end
     end
 end
 
