@@ -238,8 +238,9 @@ local function healthPercent(player)
     return Game.GetStatPoolsSystem():GetStatPoolValue(player:GetEntityID(), gamedataStatPoolType.Health, true) or 100
 end
 
+-- Primed/stable messages default to off: the HUD indicator shows the same thing.
 local function showPref(key)
-    return Ledger.getPref(key, 1) == 1
+    return Ledger.getPref(key, 0) == 1
 end
 
 -- announce: show the "stable" message (combat over, saved, or released). Silent otherwise.
@@ -591,6 +592,17 @@ end
 function Run.status()
     if state.active then state.statusText = livesLine() end
     return state.statusText
+end
+
+-- For the HUD indicator.
+function Run.hudState()
+    local player = Game.GetPlayer()
+    if not state.active or not player or player:IsReplacer() then
+        return { visible = false }
+    end
+    local lives, maxLives = Run.computeLives()
+    local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
+    return { visible = true, text = text, primed = state.armed }
 end
 
 function Run.isActive()

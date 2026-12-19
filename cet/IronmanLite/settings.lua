@@ -7,6 +7,7 @@
 
 local Config = require("config")
 local Ledger = require("ledger")
+local Hud = require("hud")
 local Run = require("run")
 local GameHUD = require("lib/GameHUD")
 local GameSession = require("lib/GameSession")
@@ -90,15 +91,42 @@ function Settings.init()
             report(msg)
         end)
 
-    ns.addSubcategory("/ironmanlite/notify", "Notifications")
-    ns.addSwitch("/ironmanlite/notify", "Show 'engram backup primed'",
-        "Shows a message when combat starts. While primed, leaving the game (loading, quitting, closing it) costs a backup.",
-        Ledger.getPref("show_primed", 1) == 1, true, function(on)
+    -- Status display: the HUD indicator and the optional primed/stable messages.
+    local SD = "/ironmanlite/status"
+    ns.addSubcategory(SD, "Status display")
+    ns.addSwitch(SD, "Show backup indicator",
+        "Shows engram backups on the HUD (for example 2 / 3): red while the backup is primed, blue otherwise.",
+        Ledger.getPref("show_hud", 1) == 1, true, function(on)
+            Ledger.setPref("show_hud", on and 1 or 0)
+        end)
+    local posNames = {}
+    for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
+    ns.addSelectorString(SD, "Indicator position",
+        "Where the indicator sits. Fine-tune it with the offsets below.",
+        posNames, Ledger.getPref("hud_position", 1), 1, function(index)
+            Ledger.setPref("hud_position", index)
+            Hud.relayout()
+        end)
+    ns.addRangeInt(SD, "Indicator horizontal offset",
+        "Moves the indicator left (negative) or right (positive).",
+        -400, 400, 5, Ledger.getPref("hud_nudge_x", 0), 0, function(v)
+            Ledger.setPref("hud_nudge_x", v)
+            Hud.relayout()
+        end)
+    ns.addRangeInt(SD, "Indicator vertical offset",
+        "Moves the indicator away from its anchor edge (positive) or towards it (negative).",
+        -400, 400, 5, Ledger.getPref("hud_nudge_y", 0), 0, function(v)
+            Ledger.setPref("hud_nudge_y", v)
+            Hud.relayout()
+        end)
+    ns.addSwitch(SD, "Message when backup is primed",
+        "Shows 'Relic: Engram backup primed' when combat (or, on Medium and Hard, a police chase) starts. Off by default, as the indicator turns red.",
+        Ledger.getPref("show_primed", 0) == 1, false, function(on)
             Ledger.setPref("show_primed", on and 1 or 0)
         end)
-    ns.addSwitch("/ironmanlite/notify", "Show 'engram backup stable'",
-        "Shows a message when combat ends or the game saves and it's safe to leave again.",
-        Ledger.getPref("show_stable", 1) == 1, true, function(on)
+    ns.addSwitch(SD, "Message when backup is stable",
+        "Shows 'Relic: Engram backup stable' when it's safe to leave again. Off by default, as the indicator turns blue.",
+        Ledger.getPref("show_stable", 0) == 1, false, function(on)
             Ledger.setPref("show_stable", on and 1 or 0)
         end)
 

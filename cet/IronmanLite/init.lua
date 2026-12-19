@@ -7,6 +7,7 @@ local Ledger = require("ledger")
 local Native = require("native")
 local Run = require("run")
 local Settings = require("settings")
+local Hud = require("hud")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
 
@@ -14,6 +15,7 @@ local pendingEvaluate = nil
 
 local function scheduleEvaluate()
     Run.markLoaded()
+    Hud.reset()
     if pendingEvaluate then Cron.Halt(pendingEvaluate) end
     pendingEvaluate = Cron.After(Config.LOAD_MESSAGE_DELAY, function()
         pendingEvaluate = nil
@@ -64,6 +66,7 @@ registerForEvent("onUpdate", function(delta)
     Native.heartbeat()
     Cron.Update(delta)
     Run.pollArming(delta)
+    Hud.update(delta, Run.hudState)
 end)
 
 registerForEvent("onShutdown", function()
