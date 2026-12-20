@@ -173,6 +173,11 @@ function Settings.init()
         Ledger.getPref("show_hud", 1) == 1, true, function(on)
             Ledger.setPref("show_hud", on and 1 or 0)
         end)
+    ns.addSelectorString(SD, "Indicator visibility",
+        "In combat or weapon drawn: shows while in combat, primed or holding a weapon, and for a few seconds after loading; hides 3 seconds after. Kinder to OLED screens.",
+        { "Always", "In combat or weapon drawn" }, Ledger.getPref("hud_visibility", 2), 2, function(i)
+            Ledger.setPref("hud_visibility", i)
+        end)
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
     ns.addSelectorString(SD, "Indicator position",

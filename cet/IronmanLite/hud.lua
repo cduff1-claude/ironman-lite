@@ -13,6 +13,8 @@ local POSITIONS = {
     { name = "Right of stamina bar (clear of calls)", anchor = "TopLeft", x = 850, y = 160, raise = 0 },
 }
 local RAISE_DELAY = 3 -- seconds the bars must stay hidden before moving up
+local IDLE_HIDE_DELAY = 3 -- auto-hide: seconds after combat ends / weapon holstered
+local SHOW_AFTER_LOAD = 6 -- auto-hide: seconds the count shows after a load
 Hud.POSITIONS = POSITIONS
 
 -- Colours come from the game's own UI theme (the same style the HUD uses), so they glow
@@ -33,6 +35,8 @@ local window = nil
 local lastText, lastMode, lastVisible = nil, nil, nil
 local raised = false
 local hiddenFor = 0
+local idleFor = 0
+local sinceReset = 0
 local timer = 0
 local failedLogged = false
 
@@ -124,6 +128,7 @@ end
 
 -- Called after each load: the HUD is rebuilt, so the widget is too.
 function Hud.reset()
+    idleFor, sinceReset = 0, 0
     if widget then pcall(function() widget:SetVisible(false) end) end
     widget = nil
     window = nil
@@ -145,6 +150,16 @@ function Hud.update(delta, getState)
     local enabled = pref("show_hud", 1) == 1
     local state = getState()
     local visible = enabled and state.visible
+
+    -- Auto-hide (setting 2): only while in combat, primed or with a weapon out, plus a short
+    -- linger afterwards and a few seconds after each load.
+    sinceReset = sinceReset + 0.25
+    if visible and pref("hud_visibility", 2) == 2 then
+        idleFor = state.engaged and 0 or (idleFor + 0.25)
+        if idleFor >= IDLE_HIDE_DELAY and sinceReset >= SHOW_AFTER_LOAD then
+            visible = false
+        end
+    end
 
     if not widget then
         if not visible then return end

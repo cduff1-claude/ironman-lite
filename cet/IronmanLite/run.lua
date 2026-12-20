@@ -710,6 +710,13 @@ function Run.hudState()
         local stamina = pools:GetStatPoolValue(id, gamedataStatPoolType.Stamina, true) or 0
         barsHidden = health >= 99.5 and stamina >= 99.5 and not state.inCombatNow
     end)
+    -- "Active" for the indicator's auto-hide: in combat, primed, or a weapon in hand.
+    local weaponOut = false
+    pcall(function()
+        weaponOut = Game.GetTransactionSystem():GetItemInSlot(player, TweakDBID.new("AttachmentSlots.WeaponRight")) ~= nil
+    end)
+    local engaged = state.inCombatNow or state.armed or weaponOut
+
     -- Hide while the incoming/active call panel is on screen (it opens where the indicator sits).
     local inCall = false
     pcall(function()
@@ -724,7 +731,7 @@ function Run.hudState()
     if inCall and Ledger.getPref("hud_hide_calls", 1) == 1 then
         return { visible = false }
     end
-    return { visible = true, text = text, mode = mode, barsHidden = barsHidden }
+    return { visible = true, text = text, mode = mode, barsHidden = barsHidden, engaged = engaged }
 end
 
 function Run.isActive()
