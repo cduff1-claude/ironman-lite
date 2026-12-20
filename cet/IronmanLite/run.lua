@@ -569,8 +569,10 @@ function Run.changeDifficulty(index, values)
     local newRank = Difficulty.rankFor(index, values)
     applyDifficulty(index, values)
     local lowest = getFact(Config.FACT.lowest)
-    if lowest == 0 or newRank < lowest then
-        lowest = newRank
+    -- A run from before this record existed: start it from the difficulty it was on.
+    if lowest == 0 then lowest = oldRank end
+    if newRank < lowest or getFact(Config.FACT.lowest) == 0 then
+        lowest = math.min(lowest, newRank)
         setFact(Config.FACT.lowest, lowest)
     end
     Ledger.addEvent(state.runId, "difficulty", newRank)
