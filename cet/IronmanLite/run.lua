@@ -172,7 +172,8 @@ function Run.evaluate(showMessage)
     end
     state.statusText = livesLine()
     log(("Run %d active. %s"):format(state.runId, state.statusText))
-    if showMessage then GameHUD.ShowMessage(state.statusText) end
+    -- With a police chase still to settle, the count is shown once it's settled instead.
+    if showMessage and not state.pendingWanted then GameHUD.ShowMessage(state.statusText) end
 end
 
 function Run.onDeath(source)
@@ -356,10 +357,12 @@ function Run.pollArming(delta)
             log("Wanted exit: level unreadable, settled without a death.")
             Ledger.clearWantedExit(state.runId)
             state.pendingWanted = nil
+            GameHUD.ShowMessage(livesLine())
         elseif level >= pw.stars then
             log(("Wanted exit settled: chase resumed with %d star(s) (left with %d)."):format(level, pw.stars))
             Ledger.clearWantedExit(state.runId)
             state.pendingWanted = nil
+            GameHUD.ShowMessage(livesLine())
         elseif os.time() >= pw.deadline then
             Ledger.clearWantedExit(state.runId)
             state.pendingWanted = nil
