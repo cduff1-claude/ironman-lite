@@ -811,20 +811,22 @@ function Run.hudState()
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
     local mode = (player:IsReplacer() or inBraindance()) and "johnny" or (state.armed and "primed" or "stable")
-    -- The game shows the health and stamina bars when V is hurt, tired or in combat.
+    -- "Active" for the indicator's auto-hide: in combat, primed, or a weapon in hand.
+    local weaponOut = false
+    pcall(function()
+        weaponOut = Game.GetTransactionSystem():GetItemInSlot(player, TweakDBID.new("AttachmentSlots.WeaponRight")) ~= nil
+    end)
+    -- The game shows the health and stamina bars when V is hurt, tired, in combat or holding a
+    -- weapon.
     local barsHidden = false
     pcall(function()
         local pools = Game.GetStatPoolsSystem()
         local id = player:GetEntityID()
         local health = pools:GetStatPoolValue(id, gamedataStatPoolType.Health, true) or 0
         local stamina = pools:GetStatPoolValue(id, gamedataStatPoolType.Stamina, true) or 0
-        barsHidden = health >= 99.5 and stamina >= 99.5 and not state.inCombatNow
+        barsHidden = health >= 99.5 and stamina >= 99.5 and not state.inCombatNow and not weaponOut
     end)
-    -- "Active" for the indicator's auto-hide: in combat, primed, or a weapon in hand.
-    local weaponOut = false
-    pcall(function()
-        weaponOut = Game.GetTransactionSystem():GetItemInSlot(player, TweakDBID.new("AttachmentSlots.WeaponRight")) ~= nil
-    end)
+
     local engaged = state.inCombatNow or state.armed or weaponOut
 
     -- Calls: the ringing panel is large and opens where the indicator sits, so hide for that.

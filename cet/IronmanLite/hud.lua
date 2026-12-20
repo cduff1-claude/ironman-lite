@@ -9,7 +9,7 @@ local Hud = {}
 -- raise: how far the indicator moves up while the health and stamina bars are hidden.
 -- callDrop: how far it moves down during an active call, to clear the call line.
 local POSITIONS = {
-    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95, callDrop = 120 },
+    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95, callDrop = 105 },
     { name = "Above phone", anchor = "BottomLeft", x = 70, y = 470, raise = 0, callDrop = 0 },
     { name = "Right of stamina bar", anchor = "TopLeft", x = 850, y = 160, raise = 0, callDrop = 0 },
 }
@@ -81,8 +81,12 @@ local function applyLayout()
     local pos = POSITIONS[pref("hud_position", 1)] or POSITIONS[1]
     local x = pos.x + Hud.offset("x")
     local y = pos.y + Hud.offset("y")
-    if raised and pref("hud_follow_bars", 1) == 1 then y = y - pos.raise end
-    if onCall then y = y + (pos.callDrop or 0) end
+    -- The call line stays put when the bars hide, so during a call don't move up.
+    if onCall then
+        y = y + (pos.callDrop or 0)
+    elseif raised and pref("hud_follow_bars", 1) == 1 then
+        y = y - pos.raise
+    end
     pcall(function()
         widget:SetAnchor(inkEAnchor[pos.anchor])
         if pos.anchor == "BottomLeft" then
@@ -187,22 +191,20 @@ function Hud.update(delta, getState)
             widget:SetVisible(visible)
             lastVisible = visible
         end
-        if not visible then return end
-        if state.text ~= lastText then
-            widget:SetText(state.text)
-            lastText = state.text
-        end
+        -- Placement is tracked even while hidden, so the indicator reappears in the right spot.
         -- Follow the health/stamina bars: move up once they've been hidden for a moment.
         local barsHidden = state.barsHidden == true
         hiddenFor = barsHidden and (hiddenFor + 0.25) or 0
         local wantRaised = hiddenFor >= RAISE_DELAY
-        if wantRaised ~= raised then
-            raised = wantRaised
+        local wantCall = state.onCall == true
+        if wantRaised ~= raised or wantCall ~= onCall then
+            raised, onCall = wantRaised, wantCall
             applyLayout()
         end
-        if (state.onCall == true) ~= onCall then
-            onCall = state.onCall == true
-            applyLayout()
+        if not visible then return end
+        if state.text ~= lastText then
+            widget:SetText(state.text)
+            lastText = state.text
         end
         if state.mode ~= lastMode then
             applyColour(state.mode)
