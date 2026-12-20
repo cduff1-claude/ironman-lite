@@ -252,17 +252,32 @@ Run._setChaseLock = setChaseLock
 
 -- Police wanted level (number of stars). Tries the HUD's wanted-bar data first, then the
 -- police system. Returns the level and which source worked, or nil if neither could be read.
+-- In a braindance V isn't really there: nothing primes, and the indicator shows grey.
+local function inBraindance()
+    local ok, yes = pcall(function()
+        return Game.GetScriptableSystemsContainer():Get(CName.new("BraindanceSystem")):GetIsInBraindance()
+    end)
+    return ok and yes == true
+end
+Run.inBraindance = inBraindance
+
 local function wantedLevel(player)
     local ok, level = pcall(function()
         local defs = Game.GetAllBlackboardDefs()
         return Game.GetBlackboardSystem():Get(defs.UI_WantedBar):GetInt(defs.UI_WantedBar.CurrentWantedLevel)
     end)
-    if ok and type(level) == "number" then return level, "hud" end
-    ok, level = pcall(function()
+    local okP, heat = pcall(function()
         local prevention = Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem"))
         return EnumInt(prevention:GetHeatStage())
     end)
-    if ok and type(level) == "number" then return level, "prevention" end
+    if okP and type(heat) ~= "number" then okP = false end
+    if ok and type(level) == "number" then
+        -- The HUD's value can go stale while the HUD isn't showing (braindances, scenes):
+        -- if the police system says the chase is over, believe it.
+        if level > 0 and okP and heat == 0 then return 0, "prevention" end
+        return level, "hud"
+    end
+    if okP then return heat, "prevention" end
     return nil, nil
 end
 
@@ -316,7 +331,8 @@ function Run.pollArming(delta)
     state.armPollTimer = 0
 
     local player = Game.GetPlayer()
-    if not state.active or state.deathHandled or not player or player:IsReplacer() then
+    if not state.active or state.deathHandled or not player or player:IsReplacer() or inBraindance() then
+        if state.armed and inBraindance() then log("Braindance: backup stood down.") end
         Run.disarm()
         state.released = false
         if state.chaseLocked and player then setChaseLock(false) end
@@ -794,7 +810,7 @@ function Run.hudState()
     end
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
-    local mode = player:IsReplacer() and "johnny" or (state.armed and "primed" or "stable")
+    local mode = (player:IsReplacer() or inBraindance()) and "johnny" or (state.armed and "primed" or "stable")
     -- The game shows the health and stamina bars when V is hurt, tired or in combat.
     local barsHidden = false
     pcall(function()
