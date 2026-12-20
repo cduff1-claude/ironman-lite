@@ -9,14 +9,16 @@
 local D = {}
 
 -- Values are stored as integers so they fit in quest facts:
---   rate: eddies per level step, in thousands     cap: 0 none, 1 cumulative, 2 per level
---   buy/storage/wanted/boss: 0 or 1                success: 0 point of no return, 1 end credits
+--   rate: eddies per level step, in thousands
+--   cap (buying backups): 0 unrestricted, 1 one per level gained (carried over),
+--                         2 one per level (use or lose), 3 no buying
+--   storage/wanted/boss: 0 or 1                   success: 0 point of no return, 1 end credits
 --   ft (fast travel): 0 vanilla, 1 metro only, 2 none
 D.TIERS = {
-    { key = "choom",       name = "Choom",       lives = 5, rate = 3, cap = 0, buy = 1, storage = 1, allowance = 3, wanted = 0, boss = 1, success = 0, ft = 0 },
-    { key = "edgerunner",  name = "Edgerunner",  lives = 3, rate = 5, cap = 1, buy = 1, storage = 1, allowance = 2, wanted = 1, boss = 1, success = 0, ft = 1 },
-    { key = "fixer",       name = "Fixer",       lives = 1, rate = 8, cap = 2, buy = 1, storage = 1, allowance = 1, wanted = 1, boss = 1, success = 1, ft = 2 },
-    { key = "cyberpsycho", name = "Cyberpsycho", lives = 1, rate = 8, cap = 2, buy = 0, storage = 0, allowance = 1, wanted = 1, boss = 0, success = 1, ft = 2 },
+    { key = "choom",       name = "Choom",       lives = 5, cap = 0, rate = 3, storage = 1, wanted = 0, boss = 1, success = 0, ft = 0 },
+    { key = "edgerunner",  name = "Edgerunner",  lives = 3, cap = 1, rate = 5, storage = 1, wanted = 1, boss = 1, success = 0, ft = 1 },
+    { key = "fixer",       name = "Fixer",       lives = 1, cap = 2, rate = 8, storage = 1, wanted = 1, boss = 1, success = 1, ft = 2 },
+    { key = "cyberpsycho", name = "Cyberpsycho", lives = 1, cap = 3, rate = 8, storage = 0, wanted = 1, boss = 0, success = 1, ft = 2 },
 }
 D.CYBERPSYCHO = 4
 D.CUSTOM = 5
@@ -26,10 +28,8 @@ D.DEFAULT = 2
 D.PARAMS = {
     { key = "lives",     label = "Starting backups",          harder = function(v) return -v end },
     { key = "rate",      label = "Backup price (k per level)", harder = function(v) return v end },
-    { key = "cap",       label = "Purchase limit",            harder = function(v) return v end },
-    { key = "buy",       label = "Buying backups",            harder = function(v) return 1 - v end },
+    { key = "cap",       label = "Buying backups",            harder = function(v) return v end },
     { key = "storage",   label = "Storage upgrades",          harder = function(v) return 1 - v end },
-    { key = "allowance", label = "Untracked-play allowance",  harder = function(v) return -v end },
     { key = "wanted",    label = "Police stars prime backup", harder = function(v) return v end },
     { key = "boss",      label = "Mandatory boss deaths exempt", harder = function(v) return 1 - v end },
     { key = "success",   label = "Run counts as survived at",  harder = function(v) return v end },
@@ -37,7 +37,7 @@ D.PARAMS = {
 }
 
 D.CHOICES = {
-    cap = { "None", "One per level gained (carries over)", "One per level (no carry-over)" },
+    cap = { "Unrestricted", "1/level, carried over", "1/level, use or lose", "No" },
     success = { "Point of no return", "End credits" },
     ft = { "Allowed", "Metro only", "Disabled" },
 }
@@ -51,17 +51,24 @@ function D.tierName(index)
 end
 
 -- Values for a run, given its stored difficulty index and a fact reader.
+-- Older builds stored buying as a separate on/off value: off means no buying (cap 3).
+local function upgradeLegacy(v, buy)
+    if buy == 0 then v.cap = 3 end
+    return v
+end
+
 function D.runValues(index, getFact)
     if index == D.CUSTOM then
         local v = {}
         for _, p in ipairs(D.PARAMS) do v[p.key] = getFact(FACT_PREFIX .. p.key) end
-        return v
+        return upgradeLegacy(v, getFact(FACT_PREFIX .. "buy"))
     end
     return D.TIERS[index] or D.TIERS[D.DEFAULT]
 end
 
 function D.writeCustom(values, setFact)
     for _, p in ipairs(D.PARAMS) do setFact(FACT_PREFIX .. p.key, values[p.key] or 0) end
+    setFact(FACT_PREFIX .. "buy", 1) -- marks the values as current (see upgradeLegacy)
 end
 
 -- Custom values as currently set in the mod's settings (defaults to Edgerunner's).
@@ -69,7 +76,7 @@ function D.customFromPrefs(getPref)
     local base = D.TIERS[D.DEFAULT]
     local v = {}
     for _, p in ipairs(D.PARAMS) do v[p.key] = getPref("custom_" .. p.key, base[p.key]) end
-    return v
+    return upgradeLegacy(v, getPref("custom_buy", 1))
 end
 
 -- Rank: 1 = Choom-, then 2 x tier for an exact match and 2 x tier + 1 for "+".

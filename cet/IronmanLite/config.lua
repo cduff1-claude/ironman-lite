@@ -2,11 +2,15 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.5.0-stage3",
+    VERSION = "0.5.1-stage3",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
     DEV = true,
+
+    -- Allowed outages per run: play without the mod, or an unexplained exit while primed when
+    -- the native plugin isn't there to tell a crash from a quit. Fixed for now.
+    ALLOWED_OUTAGES = 3,
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and
     -- nothing primes the backup during this time, so leaving again straight away is free.

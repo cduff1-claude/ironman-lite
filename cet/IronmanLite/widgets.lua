@@ -61,6 +61,8 @@ end
 function Widgets.textRow(path)
     local row = { text = "", visible = true }
     row.option = ns.addCustom(path, function(parent, option)
+        -- Native Settings UI also calls this with a bool if the row is clicked: ignore that.
+        if type(parent) == "boolean" or parent == nil then return end
         row.ctrl = nil
         local ok, err = pcall(function()
             local owner = mainController or findMainController(parent)
@@ -73,6 +75,10 @@ function Widgets.textRow(path)
             ctrl.offStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnLeft")
             ctrl.onStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnRight")
             widget:SetVisible(row.visible)
+            -- Hovering shows the row's description, like any other setting.
+            ctrl:RegisterToCallback("OnHoverOver", owner, "OnSettingHoverOver")
+            ctrl:RegisterToCallback("OnHoverOut", owner, "OnSettingHoverOut")
+            option.controller = ctrl
             row.widget, row.ctrl = widget, ctrl
         end)
         if not ok then logError("text row", err) end
@@ -80,8 +86,9 @@ function Widgets.textRow(path)
     return row
 end
 
--- Sets a text row's text; nil hides the row.
-function Widgets.setText(row, text)
+-- Sets a text row's text (nil hides the row) and its hover description.
+function Widgets.setText(row, text, desc)
+    row.option.desc = desc or ""
     row.text = text or ""
     row.visible = text ~= nil
     if valid(row.ctrl) then

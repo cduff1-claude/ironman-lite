@@ -83,6 +83,8 @@ local function runLines()
     end
     lines[#lines + 1] = { "Storage cost: " .. storage, "Next +1 storage upgrade from Viktor." }
 
+    lines[#lines + 1] = { ("Allowed outages: %d of %d used"):format(e.outagesUsed, e.outagesTotal),
+        ("Times per run the mod lets V off for a gap in tracking: a session played with the mod disabled, or the game closing while the backup is primed when the native plugin isn't installed to tell a crash from a quit. With the plugin, real crashes and freezes are always forgiven and don't use these. Once all %d are used, each further outage costs a backup."):format(e.outagesTotal) }
     lines[#lines + 1] = { "Current difficulty: " .. Difficulty.rankLabel(Run.currentRank()) }
     lines[#lines + 1] = { "Leaderboard difficulty: " .. Difficulty.rankLabel(Run.lowestRank()),
         "The lowest difficulty this run has been played on. Raising difficulty later doesn't raise it again." }
@@ -101,7 +103,7 @@ local function buildRunSection(force)
     if not force and sig == runSignature then return end
     runSignature = sig
 
-    for i, row in ipairs(runText) do Widgets.setText(row, lines[i] and lines[i][1]) end
+    for i, row in ipairs(runText) do Widgets.setText(row, lines[i] and lines[i][1], lines[i] and lines[i][2]) end
 
     if forfeitButton then ns.removeOption(forfeitButton) end
     forfeitButton = nil
@@ -131,21 +133,30 @@ end
 -- Each parameter's choices run from easiest (left) to hardest (right).
 local function range(a, b, step) local t = {} for v = a, b, step do t[#t + 1] = v end return t end
 local PARAM_UI = {
-    { key = "lives", label = "Starting backups", desc = "Backups at the start of a run, and the base storage. Lives already held never change when difficulty changes.",
+    { key = "lives", label = "Starting backups",
+      desc = "Backups at the start of a run, and the base storage. Changing difficulty mid-run never changes the backups already held.",
       values = range(10, 1, -1) },
-    { key = "rate", label = "Backup price per level", desc = "In thousands of eddies, multiplied by 1 + levels gained since the run started.",
+    { key = "cap", label = "Buying backups",
+      desc = "Whether Viktor sells backups, and how many. Carried over: one for every level gained since the run started, saved up if unused. Use or lose: one per level, lost if not bought before the next level.",
+      values = { 0, 1, 2, 3 }, names = { "Unrestricted", "1/level, carried over", "1/level, use or lose", "No" } },
+    { key = "rate", label = "Backup price per level",
+      desc = "In thousands of eddies, multiplied by 1 + levels gained since the run started.",
       values = range(1, 20, 1), fmt = function(v) return v .. "k" end },
-    { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up. Carried over: one for every level gained since the run started, saved up if unused. Use or lose: one per level, lost if not bought before the next level.",
-      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1/level, carried over", "1/level, use or lose" })[v + 1] end },
-    { key = "buy", label = "Allow buying backups", desc = "Off: no backups can be bought at all.", switch = true, invert = true },
-    { key = "storage", label = "Allow storage upgrades", desc = "Off: storage stays at the starting amount.", switch = true, invert = true },
-    { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
-      values = range(5, 0, -1) },
-    { key = "wanted", label = "Police stars prime the backup", desc = "On: leaving during a police chase costs a backup.", switch = true },
-    { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup. Off only on Cyberpsycho.", switch = true, invert = true },
-    { key = "success", label = "Run must reach the end credits", desc = "Off: the run counts as survived at the point of no return.", switch = true },
-    { key = "ft", label = "Fast travel", desc = "Fast travel restrictions (take effect in a later build).",
-      values = { 0, 1, 2 }, fmt = function(v) return ({ "Allowed", "Metro only", "Disabled" })[v + 1] end },
+    { key = "storage", label = "Backup storage upgrades",
+      desc = "How many +1 storage upgrades Viktor can fit to the relic.",
+      values = { 1, 0 }, names = { "3", "0" } },
+    { key = "wanted", label = "NCPD wanted stars",
+      desc = "Whether police stars prime the backup, so loading, quitting or closing the game during a chase costs a backup.",
+      values = { 0, 1 }, names = { "Leaving allowed", "Leaving counts as death" } },
+    { key = "boss", label = "Mandatory bosses",
+      desc = "Whether dying to a story boss you can't avoid uses a backup.",
+      values = { 1, 0 }, names = { "Deaths don't count", "Deaths count" } },
+    { key = "success", label = "Run completion",
+      desc = "When the run is logged as survived.",
+      values = { 0, 1 }, names = { "Point of no return", "End credits" } },
+    { key = "ft", label = "Fast travel",
+      desc = "Fast travel restrictions (take effect in a later build).",
+      values = { 0, 1, 2 }, names = { "Allowed", "Metro only", "Disabled" } },
 }
 
 local base = { index = Difficulty.DEFAULT, values = {}, inRun = false }
@@ -205,11 +216,7 @@ local function showDraft()
     for _, ui in ipairs(PARAM_UI) do
         local o = paramOptions[ui.key]
         local v = draft.values[ui.key] or 0
-        if ui.switch then
-            ns.setOption(o, v == 1)
-        else
-            Widgets.setList(o, positionOf(ui, v))
-        end
+        Widgets.setList(o, positionOf(ui, v))
     end
     updating = false
     buildSelector()
@@ -274,9 +281,12 @@ buildTail = function()
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
     if diffText[1] then
-        Widgets.setText(diffText[1], "New difficulty: " .. draftLabel())
-        Widgets.setText(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview())
-        Widgets.setText(diffText[3], "The leaderboard shows the lowest difficulty used in a run.")
+        Widgets.setText(diffText[1], "New difficulty: " .. draftLabel(),
+            "Custom settings are rated as the hardest tier they match or beat on every setting; + means harder than it in at least one, - easier than Choom in at least one.")
+        Widgets.setText(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview(),
+            "What the leaderboard will show for this run.")
+        Widgets.setText(diffText[3], "The leaderboard shows the lowest difficulty used in a run.",
+            "Lowering difficulty lowers the run's leaderboard difficulty for good; raising it later doesn't raise it again. Backups held never change when difficulty changes; storage and prices follow the new difficulty.")
     end
     if changed() then
         add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
@@ -329,13 +339,9 @@ end
 
 local function addParamControls()
     for _, ui in ipairs(PARAM_UI) do
-        if ui.switch then
-            paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, guarded(ui.key, function(on)
-                onParam(ui, on and 1 or 0)
-            end))
-        else
+        do
             local names = {}
-            for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
+            for i, v in ipairs(ui.values) do names[i] = ui.names and ui.names[i] or (ui.fmt and ui.fmt(v) or tostring(v)) end
             paramOptions[ui.key] = Widgets.listSlider(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
                 names, 1, guarded(ui.key, function(pos)
                     onParam(ui, ui.values[pos])
@@ -376,7 +382,7 @@ function Settings.init()
 
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
-    for i = 1, 5 do runText[i] = Widgets.textRow(RUN_PATH) end
+    for i = 1, 6 do runText[i] = Widgets.textRow(RUN_PATH) end
 
     ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty")
     ns.addSubcategory(DIFF_PATH, "Difficulty")

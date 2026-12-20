@@ -301,7 +301,7 @@ local function arm(reason)
     if state.armed then return end
     state.armed = true
     Ledger.setArmed(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
-    Ledger.setArmedAllowance(currentValues().allowance)
+    Ledger.setArmedAllowance(Config.ALLOWED_OUTAGES)
     state.armRefreshTimer = 0
     log("Armed: " .. reason)
     if showPref("show_primed") then
@@ -499,10 +499,10 @@ function Run.resolveLeftoverArm()
     -- killed while responsive, which counts.
     if exit == nil then
         local used = Ledger.countKind(row.run_id, "forgiven_allowance")
-        local allowance = row.allowance or 0
+        local allowance = Config.ALLOWED_OUTAGES
         if used < allowance then
             Ledger.addEvent(row.run_id, "forgiven_allowance", row.level)
-            pendingMessages[row.run_id] = ("Relic: Sync interrupted. No backup used (%d of %d forgiven this run)."):format(used + 1, allowance)
+            pendingMessages[row.run_id] = ("Relic: Sync interrupted. No backup used (allowed outage %d of %d)."):format(used + 1, allowance)
             return
         end
     end
@@ -601,7 +601,9 @@ function Run.economy()
     local lives, storage = Run.computeLives()
     local e = { level = level, gained = gained, lives = lives, storage = storage,
         bought = getFact(Config.FACT.bought), upgrades = getFact(Config.FACT.upgrades), values = values }
-    e.canBuy = values.buy == 1
+    e.canBuy = values.cap ~= 3
+    e.outagesUsed = Ledger.countKind(state.runId, "forgiven_allowance")
+    e.outagesTotal = Config.ALLOWED_OUTAGES
     e.price = values.rate * (1 + gained)
     e.storageFull = lives >= storage
     -- Backups the purchase limit allows right now (nil: no limit), and the next level's price.
