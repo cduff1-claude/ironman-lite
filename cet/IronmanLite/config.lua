@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.6.1-stage4",
+    VERSION = "0.6.2-stage4",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -55,6 +55,8 @@ return {
         upgrades = "ironmanlite_storage_upgrades",
         announced = "ironmanlite_announced",
     dogtown = "ironmanlite_dogtown", -- 1 when the run started with the Phantom Liberty skip
+    act1deaths = "ironmanlite_act1_deaths", -- Act 1 deaths owed for (Act 1: deaths cost eddies)
+    act1paid = "ironmanlite_act1_paid",     -- 1 once that debt has been paid to Viktor
     lastbuy = "ironmanlite_last_buy_level", -- level of the last backup bought (one-per-level limit)   -- Viktor has told V about the backups
     },
 }

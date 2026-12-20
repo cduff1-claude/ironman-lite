@@ -58,7 +58,9 @@ local function runLines()
     end
 
     local cost
-    if not e.canBuy then
+    if e.act1Owed then
+        cost = ("Act 1 debt first - %dk (%d death%s)"):format(e.act1Fee, e.act1Deaths, e.act1Deaths == 1 and "" or "s")
+    elseif not e.canBuy then
         cost = "not available on this difficulty"
     elseif e.available == 0 then
         cost = ("next at level %d - %dk eddies"):format(e.level + 1, e.nextPrice)
@@ -155,7 +157,7 @@ local PARAM_UI = {
       desc = "Whether dying to a story boss you can't avoid uses a backup.",
       values = { 1, 0 }, names = { "Deaths don't count", "Deaths count" } },
     { key = "act1", label = "Act 1",
-      desc = "Deaths before Viktor's visit in Playing for Time, when the run would otherwise start. Deaths cost eddies: each Act 1 death costs money instead of a backup (amount to be decided). Deaths count: the run starts with the new game and Act 1 deaths use backups. Takes effect in a later build.",
+      desc = "Deaths before Viktor's visit in Playing for Time, when the run would otherwise start. Deaths cost eddies: before buying any backups, V pays Viktor a one-off fee of (Act 1 deaths x the backup price at the time). Deaths count: the run starts with the new game and Act 1 deaths use backups. Takes effect in a later build.",
       values = { 0, 1, 2 }, names = { "Deaths don't count", "Deaths cost eddies", "Deaths count" } },
     { key = "success", label = "Run completion",
       desc = "When the run is logged as survived.",

@@ -38,7 +38,14 @@ end
 local function label(o)
     local r = results[o.key]
     if r and os.time() - r.at <= 3 then return r.text end
-    local can, price, why = o.offer()
+    local can, price, why, isDebt = o.offer()
+    if isDebt then
+        if not can then return ("Act 1 debt (%dk): %s"):format(price, why) end
+        if armed[o.key] and os.time() - armed[o.key] <= CONFIRM_SECONDS then
+            return ("Confirm: pay Act 1 debt of %dk"):format(price)
+        end
+        return ("Pay Act 1 debt (%dk), then buy backups"):format(price)
+    end
     if not can then
         if price and price > 0 then return ("%s (%dk): %s"):format(o.name, price, why) end
         return ("%s: %s"):format(o.name, why)

@@ -629,6 +629,11 @@ function Run.economy()
     -- Test builds can buy every storage upgrade regardless of level.
     e.upgradeUnlocked = e.nextUpgrade ~= nil and (Config.DEV or level >= e.nextUpgrade.level)
     e.money = Run.money()
+    -- Act 1 set to "deaths cost eddies": a one-off fee of (Act 1 deaths x backup price at the
+    -- time of paying) must be paid to Viktor before any backup can be bought.
+    e.act1Deaths = getFact(Config.FACT.act1deaths)
+    e.act1Owed = values.act1 == 1 and e.act1Deaths > 0 and getFact(Config.FACT.act1paid) == 0
+    e.act1Fee = e.act1Owed and e.act1Deaths * e.price or 0
     return e
 end
 
@@ -656,6 +661,10 @@ function Run.backupOffer()
     local e = Run.economy()
     if not e then return false, 0, "no hardcore run" end
     if not e.canBuy then return false, e.price, "not sold on this difficulty" end
+    if e.act1Owed then
+        if e.money < e.act1Fee * 1000 then return false, e.act1Fee, "Act 1 debt unpaid, not enough eddies", true end
+        return true, e.act1Fee, nil, true
+    end
     if e.storageFull then return false, e.price, "relic storage full" end
     if e.available == 0 then return false, e.price, ("next at level %d"):format(e.level + 1) end
     if e.money < e.price * 1000 then return false, e.price, "not enough eddies" end
@@ -674,9 +683,15 @@ function Run.storageOffer()
 end
 
 function Run.buyBackup()
-    local ok, price, why = Run.backupOffer()
+    local ok, price, why, isDebt = Run.backupOffer()
     if not ok then return false, "Can't buy a backup: " .. why .. "." end
     if not takeMoney(price * 1000) then return false, "Couldn't take payment." end
+    if isDebt then
+        setFact(Config.FACT.act1paid, 1)
+        Ledger.addEvent(state.runId, "paid_act1", playerLevel())
+        log(("Paid the Act 1 debt: %dk."):format(price))
+        return true, "Act 1 debt settled. Backups available."
+    end
     setFact(Config.FACT.bought, getFact(Config.FACT.bought) + 1)
     setFact(Config.FACT.lastbuy, playerLevel())
     Ledger.addEvent(state.runId, "bought_backup", playerLevel())
