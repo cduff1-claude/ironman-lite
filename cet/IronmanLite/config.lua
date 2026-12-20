@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.4.5-stage3",
+    VERSION = "0.4.6-stage3",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -45,6 +45,7 @@ return {
         test   = "ironmanlite_test_run",
         lowest = "ironmanlite_lowest_rank",     -- lowest difficulty rank played (leaderboard)
         upgrades = "ironmanlite_storage_upgrades",
-        announced = "ironmanlite_announced",   -- Viktor has told V about the backups
+        announced = "ironmanlite_announced",
+    lastbuy = "ironmanlite_last_buy_level", -- level of the last backup bought (one-per-level limit)   -- Viktor has told V about the backups
     },
 }

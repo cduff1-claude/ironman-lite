@@ -50,7 +50,17 @@ local function runLines()
             "Engram backups stored, and storage. Each one is an allowed death." }
     end
 
-    lines[#lines + 1] = { "Backup cost: " .. (e.canBuy and ("%dk eddies"):format(e.price) or "not available on this difficulty"),
+    local cost
+    if not e.canBuy then
+        cost = "not available on this difficulty"
+    elseif e.available == 0 then
+        cost = ("next at level %d - %dk eddies"):format(e.level + 1, e.nextPrice)
+    elseif e.available and e.available > 1 then
+        cost = ("%dk eddies - %d available"):format(e.price, e.available)
+    else
+        cost = ("%dk eddies"):format(e.price)
+    end
+    lines[#lines + 1] = { "Backup cost: " .. cost,
         "Price of a backup from Viktor at V's current level. Rises with every level V gains during the run." }
 
     local storage
@@ -121,7 +131,7 @@ local PARAM_UI = {
     { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
       values = range(5, 0, -1) },
     { key = "wanted", label = "Police stars prime the backup", desc = "On: leaving during a police chase costs a backup.", switch = true },
-    { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup.", switch = true, invert = true },
+    { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup. Off only on Cyberpsycho.", switch = true, invert = true },
     { key = "success", label = "Run must reach the end credits", desc = "Off: the run counts as survived at the point of no return.", switch = true },
     { key = "ft", label = "Fast travel", desc = "Fast travel restrictions (take effect in a later build).",
       values = { 0, 1, 2 }, fmt = function(v) return ({ "Allowed", "Metro only", "Disabled" })[v + 1] end },
@@ -181,6 +191,18 @@ local function customEntry()
     return nil
 end
 
+-- While Cyberpsycho is selected its settings can't be edited: show them greyed out.
+local function locked() return draft.index == Difficulty.CYBERPSYCHO end
+local lockable = {}
+local function applyLock(o)
+    if not o or not o.controller then return end
+    pcall(function()
+        local root = o.controller:GetRootWidget()
+        root:SetOpacity(locked() and 0.35 or 1.0)
+        root:SetInteractive(not locked())
+    end)
+end
+
 -- Show the draft's values on every control.
 local function showDraft()
     updating = true
@@ -196,6 +218,7 @@ local function showDraft()
         end
     end
     updating = false
+    for _, o in pairs(paramOptions) do applyLock(o) end
     buildSelector()
     buildTail()
 end
@@ -314,6 +337,19 @@ function Settings.resetDifficulty()
     showDraft()
 end
 
+-- Native Settings UI recreates widgets each time the page opens: grey them out as they appear.
+local function hookSpawns()
+    for _, name in ipairs({ "spawnStringList", "spawnSwitch" }) do
+        local inner = ns[name]
+        if type(inner) == "function" then
+            ns[name] = function(this, option, idx)
+                inner(this, option, idx)
+                if lockable[option] then applyLock(option) end
+            end
+        end
+    end
+end
+
 local function addParamControls()
     for _, ui in ipairs(PARAM_UI) do
         if ui.switch then
@@ -341,6 +377,7 @@ local function addParamControls()
                 end)
             paramOptions[ui.key] = option
         end
+        lockable[paramOptions[ui.key]] = true
     end
 end
 
@@ -373,6 +410,7 @@ function Settings.init()
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
     ns.addSubcategory(DIFF_PATH, "Difficulty")
+    hookSpawns()
     addParamControls()
 
     local NR = "/ironmanlite/newrun"

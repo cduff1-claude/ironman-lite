@@ -5,6 +5,7 @@
 -- affect it. The save also keeps the lowest difficulty the run was ever on: that's the one
 -- the leaderboard shows, so raising difficulty mid-run doesn't improve the record.
 
+-- Tier names are placeholders for now.
 local D = {}
 
 -- Values are stored as integers so they fit in quest facts:
@@ -14,7 +15,7 @@ local D = {}
 D.TIERS = {
     { key = "choom",       name = "Choom",       lives = 5, rate = 3, cap = 0, buy = 1, storage = 1, allowance = 3, wanted = 0, boss = 1, success = 0, ft = 0 },
     { key = "edgerunner",  name = "Edgerunner",  lives = 3, rate = 5, cap = 1, buy = 1, storage = 1, allowance = 2, wanted = 1, boss = 1, success = 0, ft = 1 },
-    { key = "fixer",       name = "Fixer",       lives = 1, rate = 8, cap = 2, buy = 1, storage = 1, allowance = 1, wanted = 1, boss = 0, success = 1, ft = 2 },
+    { key = "fixer",       name = "Fixer",       lives = 1, rate = 8, cap = 2, buy = 1, storage = 1, allowance = 1, wanted = 1, boss = 1, success = 1, ft = 2 },
     { key = "cyberpsycho", name = "Cyberpsycho", lives = 1, rate = 8, cap = 2, buy = 0, storage = 0, allowance = 1, wanted = 1, boss = 0, success = 1, ft = 2 },
 }
 D.CYBERPSYCHO = 4

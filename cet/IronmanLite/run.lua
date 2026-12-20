@@ -607,7 +607,13 @@ function Run.economy()
     e.canBuy = values.buy == 1
     e.price = values.rate * (1 + gained)
     e.storageFull = lives >= storage
-    e.capReached = values.cap == 1 and e.bought >= gained
+    -- Backups the purchase limit allows right now (nil: no limit), and the next level's price.
+    if values.cap == 1 then
+        e.available = math.max(0, gained - e.bought)
+    elseif values.cap == 2 then
+        e.available = getFact(Config.FACT.lastbuy) >= level and 0 or 1
+    end
+    e.nextPrice = values.rate * (2 + gained)
     e.storageAllowed = values.storage == 1
     e.nextUpgrade = Run.STORAGE_UPGRADES[e.upgrades + 1]
     return e
