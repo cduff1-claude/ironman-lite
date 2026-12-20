@@ -27,12 +27,33 @@ end
 -- The settings screen's controller, needed to spawn rows. Captured from the game directly.
 local mainController = nil
 
+-- Fallback: find the settings screen's controller by walking up from the options list.
+local function findMainController(widget)
+    local w = widget
+    for _ = 1, 15 do
+        if not w then return nil end
+        local ok, c = pcall(function() return w:GetController() end)
+        if ok and c and c:IsA("SettingsMainGameController") then return c end
+        local okp, parent = pcall(function() return w:GetParentWidget() end)
+        w = okp and parent or nil
+    end
+end
+
+local loggedOnce = {}
+local function debugOnce(key, msg)
+    if loggedOnce[key] then return end
+    loggedOnce[key] = true
+    Ledger.debug(msg)
+end
+
 local function textRow(path)
     local row = { text = "", visible = true }
     row.option = ns.addCustom(path, function(parent, option)
         row.ctrl = nil
         local ok, err = pcall(function()
-            local widget = (mainController or ns.settingsMainController):SpawnFromLocal(parent, "settingsSelectorBool")
+            local owner = mainController or findMainController(parent)
+            debugOnce("owner", "Settings text rows: controller " .. (mainController and "captured" or (owner and "found by walking up" or "NOT found")))
+            local widget = owner:SpawnFromLocal(parent, "settingsSelectorBool")
             widget:SetName(StringToName(option.widgetName))
             local ctrl = widget:GetController()
             ctrl.LabelText:SetText(row.text)
@@ -117,8 +138,14 @@ local function hookLists()
     if listHooked then return end
     listHooked = true
     -- The settings screen's controller (Observe can only be registered during onInit).
-    Observe("SettingsMainGameController", "OnInitialize", function(this) mainController = this end)
-    Observe("SettingsMainGameController", "PopulateCategorySettingsOptions", function(this) mainController = this end)
+    Observe("SettingsMainGameController", "OnInitialize", function(this)
+        mainController = this
+        debugOnce("init", "Settings: controller captured at OnInitialize")
+    end)
+    Observe("SettingsMainGameController", "PopulateCategorySettingsOptions", function(this)
+        mainController = this
+        debugOnce("populate", "Settings: controller captured at PopulateCategorySettingsOptions")
+    end)
     Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
     -- After Native Settings UI writes the number, put the name back.
     ObserveAfter("SettingsSelectorControllerInt", "Refresh", function(this)
@@ -500,16 +527,25 @@ end
 local tickTimer = 0
 function Settings.tick(delta)
     if not ns then return end
+    debugOnce("tick", "Settings: tick running")
     -- Keep list sliders showing names (Native Settings UI writes numbers when it builds them).
     do
         for o in pairs(listOptions) do
             if o.controller then
-                pcall(function()
+                local ok, err = pcall(function()
                     if IsDefined(o.controller) then
                         local want = o.names[math.floor((o.controller.newValue or 1) + 0.5)] or ""
-                        if o.controller.ValueText:GetText() ~= want then listText(o) end
+                        local before = o.controller.ValueText:GetText()
+                        if before ~= want then
+                            listText(o)
+                            debugOnce("name:" .. o.label, ("Settings: %s showed '%s', set '%s', now '%s'"):format(
+                                o.label, tostring(before), want, tostring(o.controller.ValueText:GetText())))
+                        end
+                    else
+                        debugOnce("undef:" .. o.label, "Settings: " .. o.label .. " controller not defined")
                     end
                 end)
+                if not ok then debugOnce("err:" .. o.label, "Settings: name check failed for " .. o.label .. ": " .. tostring(err)) end
             end
         end
     end
