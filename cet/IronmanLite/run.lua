@@ -553,12 +553,12 @@ end
 
 -- Change the loaded run's difficulty. Lives don't change; storage and prices follow the new
 -- difficulty. The lowest difficulty ever played is kept for the leaderboard.
-function Run.changeDifficulty(index)
+function Run.changeDifficulty(index, values)
     if not state.active then return false, "No active run on this save." end
-    if index == Difficulty.CYBERPSYCHO then
+    if index == Difficulty.CYBERPSYCHO and getFact(Config.FACT.diff) ~= Difficulty.CYBERPSYCHO then
         return false, "Cyberpsycho can only be chosen when a run starts."
     end
-    local values = valuesFor(index)
+    values = values or valuesFor(index)
     if not values then return false, "Unknown difficulty." end
     local oldRank = Run.currentRank()
     local newRank = Difficulty.rank(values)
@@ -574,6 +574,43 @@ function Run.changeDifficulty(index)
     local note = newRank > oldRank and " Raising difficulty doesn't change the leaderboard record." or ""
     return true, ("Difficulty is now %s. Leaderboard record: %s.%s"):format(
         Difficulty.rankLabel(newRank), Difficulty.rankLabel(lowest), note)
+end
+
+-- The difficulty the settings page edits: the loaded run's, or the one new runs will use.
+-- Returns index, values (a copy), and whether it's an active run's.
+function Run.difficultyBase()
+    local index, values
+    if state.active then
+        index = getFact(Config.FACT.diff)
+        if index == 0 then index = Difficulty.DEFAULT end
+        values = currentValues()
+    else
+        index = Ledger.getPref("new_difficulty", Difficulty.DEFAULT)
+        values = valuesFor(index) or Difficulty.TIERS[Difficulty.DEFAULT]
+    end
+    local copy = {}
+    for _, p in ipairs(Difficulty.PARAMS) do copy[p.key] = values[p.key] or 0 end
+    return index, copy, state.active
+end
+
+-- Prices and limits for the Current run rows. Purchases themselves come in stage 4.
+Run.STORAGE_UPGRADES = { { cost = 100, level = 1 }, { cost = 200, level = 20 }, { cost = 300, level = 30 } }
+function Run.economy()
+    if not state.active then return nil end
+    local values = currentValues()
+    local run = Ledger.getRun(state.runId)
+    local level = playerLevel()
+    local gained = math.max(0, level - ((run and run.start_level) or level))
+    local lives, storage = Run.computeLives()
+    local e = { level = level, gained = gained, lives = lives, storage = storage,
+        bought = getFact(Config.FACT.bought), upgrades = getFact(Config.FACT.upgrades), values = values }
+    e.canBuy = values.buy == 1
+    e.price = values.rate * (1 + gained)
+    e.storageFull = lives >= storage
+    e.capReached = values.cap == 1 and e.bought >= gained
+    e.storageAllowed = values.storage == 1
+    e.nextUpgrade = Run.STORAGE_UPGRADES[e.upgrades + 1]
+    return e
 end
 
 function Run.currentRank()

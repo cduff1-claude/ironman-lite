@@ -67,6 +67,7 @@ registerForEvent("onUpdate", function(delta)
     Cron.Update(delta)
     Run.pollArming(delta)
     Hud.update(delta, Run.hudState)
+    Settings.tick(delta)
 end)
 
 registerForEvent("onShutdown", function()

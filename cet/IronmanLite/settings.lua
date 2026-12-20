@@ -1,8 +1,7 @@
 -- Ironman Lite: settings page (Native Settings UI, in the game's settings menu)
 --
--- Native Settings UI has no text labels, and the HUD is hidden while the menu is open,
--- so status and button results are shown as the labels of two rows at the top of the page.
--- Those rows are rebuilt whenever something changes.
+-- Native Settings UI has no text labels, so information is shown as the labels of rows
+-- (buttons with no button text). Those rows are rebuilt whenever what they show changes.
 
 local Config = require("config")
 local Ledger = require("ledger")
@@ -16,66 +15,338 @@ local Settings = {}
 
 local ns = nil
 local RUN_PATH = "/ironmanlite/run"
-
-local forfeitArmedAt = 0
-local changeArmedAt = 0
-local selectedChange = Difficulty.DEFAULT
-
-local statusRow = nil
-local actionRow = nil
-local recordRow = nil
-local lastAction = nil   -- { short = "...", full = "..." }
+local DIFF_PATH = "/ironmanlite/difficulty"
 
 local function inGame()
     return GameSession.IsLoaded()
 end
 
-local function firstSentence(msg)
-    local s = msg:match("^(.-%.)%s") or msg
-    if #s > 60 then s = s:sub(1, 57) .. "..." end
-    return s
+local function infoRow(path, label, desc, index)
+    return ns.addButton(path, label, desc or "", "", 45, function() end, index)
 end
 
-local function statusLabel()
-    if not inGame() then return "Status: load a save first" end
-    return "Status: " .. Run.shortStatus()
+local function ordinal(n)
+    return ({ "1st", "2nd", "3rd" })[n] or (n .. "th")
 end
+
+---------------------------------------------------------------------------------------------
+-- Current run
+---------------------------------------------------------------------------------------------
+
+local runRows = {}
+local runSignature = nil
+local forfeitArmedAt = 0
+
+local function runLines()
+    if not inGame() then return { { "Backups: load a save first" } } end
+    if not Run.isActive() then return { { "Backups: " .. Run.shortStatus() } } end
+    local e = Run.economy()
+    local lines = {}
+    if e.lives < 0 then
+        lines[#lines + 1] = { ("Backups: %d (deficit) of %d"):format(e.lives, e.storage) }
+    else
+        lines[#lines + 1] = { ("Backups: %d of %d"):format(e.lives, e.storage),
+            "Engram backups stored, and storage. Each one is an allowed death." }
+    end
+
+    local cost
+    if not e.canBuy then
+        cost = "not available on this difficulty"
+    else
+        cost = ("%dk eddies (level %d)"):format(e.price, e.level)
+        if e.storageFull then cost = cost .. " - storage full"
+        elseif e.capReached then cost = cost .. (" - limit reached until level %d"):format(e.level + 1) end
+    end
+    lines[#lines + 1] = { "Backup cost: " .. cost,
+        "Price of the next backup from Viktor. Rises with every level V gains during the run." }
+
+    local storage
+    local total = #Run.STORAGE_UPGRADES
+    if not e.storageAllowed then
+        storage = "not available on this difficulty"
+    elseif not e.nextUpgrade then
+        storage = ("all %d upgrades bought"):format(total)
+    else
+        local n = e.upgrades + 1
+        local when = e.level >= e.nextUpgrade.level and "available now"
+            or ("available level %d"):format(e.nextUpgrade.level)
+        if Config.DEV and e.level < e.nextUpgrade.level then when = when .. " (test build: now)" end
+        storage = ("%dk - %s - %s of %d"):format(e.nextUpgrade.cost, when, ordinal(n), total)
+    end
+    lines[#lines + 1] = { "Storage cost: " .. storage, "Next +1 storage upgrade from Viktor." }
+
+    lines[#lines + 1] = { "Current difficulty: " .. Difficulty.rankLabel(Run.currentRank()) }
+    lines[#lines + 1] = { "Leaderboard difficulty: " .. Difficulty.rankLabel(Run.lowestRank()),
+        "The lowest difficulty this run has been played on. Raising difficulty later doesn't raise it again." }
+    return lines
+end
+
+local function buildRunSection(force)
+    local lines = runLines()
+    local sig = {}
+    for _, l in ipairs(lines) do sig[#sig + 1] = l[1] end
+    sig = table.concat(sig, "|") .. (forfeitArmedAt > 0 and "|F" or "")
+    if not force and sig == runSignature then return end
+    runSignature = sig
+
+    for _, o in ipairs(runRows) do ns.removeOption(o) end
+    runRows = {}
+    for _, l in ipairs(lines) do runRows[#runRows + 1] = infoRow(RUN_PATH, l[1], l[2]) end
+
+    if inGame() and Run.isActive() then
+        local confirming = forfeitArmedAt > 0 and os.time() - forfeitArmedAt <= 5
+        runRows[#runRows + 1] = ns.addButton(RUN_PATH,
+            confirming and "Forfeit run: press again to confirm" or "Forfeit run",
+            "Ends the hardcore run for every save of it and logs it as Forfeit. The save carries on as a standard run. Press twice within 5 seconds to confirm.",
+            "Forfeit", 45, function()
+                if os.time() - forfeitArmedAt > 5 then
+                    forfeitArmedAt = os.time()
+                    buildRunSection(true)
+                    return
+                end
+                forfeitArmedAt = 0
+                local _, msg = Run.forfeit()
+                spdlog.info("[IronmanLite] " .. msg)
+            end)
+    end
+end
+
+---------------------------------------------------------------------------------------------
+-- Difficulty: tier selector, the parameters it implies (editable, making it Custom), a
+-- preview of the result, and Cancel / Apply.
+---------------------------------------------------------------------------------------------
+
+-- Each parameter's choices run from easiest (left) to hardest (right).
+local function range(a, b, step) local t = {} for v = a, b, step do t[#t + 1] = v end return t end
+local PARAM_UI = {
+    { key = "lives", label = "Starting backups", desc = "Backups at the start of a run, and the base storage. Lives already held never change when difficulty changes.",
+      values = range(10, 1, -1) },
+    { key = "rate", label = "Backup price per level", desc = "Thousand eddies, multiplied by 1 + levels gained since the run started.",
+      values = range(1, 20, 1), fmt = function(v) return v .. "k" end },
+    { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up.",
+      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1 per level gained (carries over)", "1 per level (no carry-over)" })[v + 1] end },
+    { key = "buy", label = "Allow buying backups", desc = "Off: no backups can be bought at all.", switch = true, invert = true },
+    { key = "storage", label = "Allow storage upgrades", desc = "Off: storage stays at the starting amount.", switch = true, invert = true },
+    { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
+      values = range(5, 0, -1) },
+    { key = "wanted", label = "Police stars prime the backup", desc = "On: leaving during a police chase costs a backup.", switch = true },
+    { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup.", switch = true, invert = true },
+    { key = "success", label = "Run must reach the end credits", desc = "Off: the run counts as survived at the point of no return.", switch = true },
+    { key = "ft", label = "Fast travel", desc = "Fast travel restrictions (take effect in a later build).",
+      values = { 0, 1, 2 }, fmt = function(v) return ({ "Allowed", "Metro only", "Disabled" })[v + 1] end },
+}
+
+local base = { index = Difficulty.DEFAULT, values = {}, inRun = false }
+local draft = { index = Difficulty.DEFAULT, values = {} }
+local tierOption = nil
+local tierChoices = {}       -- selector position -> difficulty index
+local paramOptions = {}      -- key -> option
+local paramPos = {}          -- key -> current selector position (for the no-wrap check)
+local tailRows = {}
+local updating = false
+
+local function copy(v) local c = {} for k, x in pairs(v) do c[k] = x end return c end
+
+local function sameValues(a, b)
+    for _, p in ipairs(Difficulty.PARAMS) do
+        if (a[p.key] or 0) ~= (b[p.key] or 0) then return false end
+    end
+    return true
+end
+
+local function changed()
+    return draft.index ~= base.index or not sameValues(draft.values, base.values)
+end
+
+local function allowCyberpsycho()
+    return not base.inRun or base.index == Difficulty.CYBERPSYCHO
+end
+
+-- The tier these values exactly match, or Custom.
+local function matchTier(values)
+    for i, t in ipairs(Difficulty.TIERS) do
+        if (i ~= Difficulty.CYBERPSYCHO or allowCyberpsycho()) and sameValues(values, t) then return i end
+    end
+    return Difficulty.CUSTOM
+end
+
+local function positionOf(ui, v)
+    for i, x in ipairs(ui.values) do if x == v then return i end end
+    -- Out of range (older custom values): nearest end.
+    return (v > ui.values[1]) == (ui.values[#ui.values] > ui.values[1]) and #ui.values or 1
+end
+
+local buildTail
+
+-- Show the draft's values on every control.
+local function showDraft()
+    updating = true
+    for pos, idx in ipairs(tierChoices) do
+        if idx == draft.index then ns.setOption(tierOption, pos) end
+    end
+    for _, ui in ipairs(PARAM_UI) do
+        local o = paramOptions[ui.key]
+        local v = draft.values[ui.key] or 0
+        if ui.switch then
+            local on = v == 1
+            ns.setOption(o, on)
+        else
+            local pos = positionOf(ui, v)
+            paramPos[ui.key] = pos
+            ns.setOption(o, pos)
+        end
+    end
+    updating = false
+    buildTail()
+end
+
+local function savedCustom()
+    if base.index == Difficulty.CUSTOM then return copy(base.values) end
+    return Difficulty.customFromPrefs(Ledger.getPref)
+end
+
+local function onTier(pos)
+    if updating then return end
+    local idx = tierChoices[pos]
+    draft.index = idx
+    draft.values = idx == Difficulty.CUSTOM and savedCustom() or copy(Difficulty.TIERS[idx])
+    showDraft()
+end
+
+local function onParam(ui, value)
+    if updating then return end
+    draft.values[ui.key] = value
+    draft.index = matchTier(draft.values)
+    showDraft()
+end
+
+local function draftLabel()
+    local name = Difficulty.tierName(draft.index)
+    local label = Difficulty.rankLabel(Difficulty.rank(draft.values))
+    if draft.index == Difficulty.CUSTOM then return ("Custom (rated %s)"):format(label) end
+    return name
+end
+
+local function leaderboardPreview()
+    local r = Difficulty.rank(draft.values)
+    if base.inRun then r = math.min(r, Run.lowestRank()) end
+    return Difficulty.rankLabel(r)
+end
+
+local function apply()
+    if base.inRun then
+        local ok, msg = Run.changeDifficulty(draft.index, copy(draft.values))
+        spdlog.info("[IronmanLite] " .. msg)
+        if ok and draft.index == Difficulty.CUSTOM then
+            for k, v in pairs(draft.values) do Ledger.setPref("custom_" .. k, v) end
+        end
+    else
+        Ledger.setPref("new_difficulty", draft.index)
+        if draft.index == Difficulty.CUSTOM then
+            for k, v in pairs(draft.values) do Ledger.setPref("custom_" .. k, v) end
+        end
+    end
+    Settings.resetDifficulty()
+end
+
+buildTail = function()
+    for _, o in ipairs(tailRows) do ns.removeOption(o) end
+    tailRows = {}
+    local function add(o) tailRows[#tailRows + 1] = o end
+    add(infoRow(DIFF_PATH, "New difficulty: " .. draftLabel(),
+        "Custom settings are rated as the hardest tier they match or beat on every setting; '+' means harder than it in at least one."))
+    add(infoRow(DIFF_PATH, "New leaderboard difficulty: " .. leaderboardPreview(),
+        "What the leaderboard will show for this run."))
+    add(infoRow(DIFF_PATH, "The leaderboard shows the lowest difficulty used in a run.",
+        "Lowering difficulty lowers the run's leaderboard difficulty for good. Raising it later doesn't raise it again. Lives never change when difficulty changes; storage and prices follow the new difficulty."))
+    if changed() then
+        add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
+            Settings.resetDifficulty()
+        end))
+        add(ns.addButton(DIFF_PATH, base.inRun and "Apply to this run" or "Apply to new runs",
+            base.inRun and "Switches the loaded run to the new difficulty." or "New runs will start on this difficulty.",
+            "Apply", 45, apply))
+    end
+end
+
+local function buildDifficultySection()
+    -- Tier selector (rebuilt when whether a run is loaded changes, since Cyberpsycho is start-only).
+    if tierOption then ns.removeOption(tierOption) end
+    tierChoices = {}
+    local names = {}
+    for i, t in ipairs(Difficulty.TIERS) do
+        if i ~= Difficulty.CYBERPSYCHO or allowCyberpsycho() then
+            tierChoices[#tierChoices + 1] = i
+            names[#names + 1] = t.name
+        end
+    end
+    tierChoices[#tierChoices + 1] = Difficulty.CUSTOM
+    names[#names + 1] = "Custom"
+    local current = 1
+    for pos, idx in ipairs(tierChoices) do if idx == draft.index then current = pos end end
+    tierOption = ns.addSelectorString(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
+        base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts."
+            or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard.",
+        names, current, current, onTier, 1)
+end
+
+function Settings.resetDifficulty()
+    if not ns then return end
+    local idx, values, inRun = Run.difficultyBase()
+    local rebuildSelector = inRun ~= base.inRun or idx ~= base.index or tierOption == nil
+    base = { index = idx, values = values, inRun = inRun }
+    draft = { index = idx, values = copy(values) }
+    if rebuildSelector then buildDifficultySection() end
+    showDraft()
+end
+
+local function addParamControls()
+    for _, ui in ipairs(PARAM_UI) do
+        if ui.switch then
+            paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, function(on)
+                onParam(ui, on and 1 or 0)
+            end)
+        else
+            local names = {}
+            for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
+            paramPos[ui.key] = 1
+            local option
+            option = ns.addSelectorString(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
+                names, 1, 1, function(pos)
+                    if updating then return end
+                    local prev = paramPos[ui.key] or pos
+                    if math.abs(pos - prev) > 1 then
+                        -- The selector wrapped round: stay at the end instead.
+                        updating = true
+                        ns.setOption(option, prev)
+                        updating = false
+                        return
+                    end
+                    paramPos[ui.key] = pos
+                    onParam(ui, ui.values[pos])
+                end)
+            paramOptions[ui.key] = option
+        end
+    end
+end
+
+---------------------------------------------------------------------------------------------
 
 function Settings.refresh()
     if not ns then return end
-
-    if statusRow then ns.removeOption(statusRow) end
-    statusRow = ns.addButton(RUN_PATH, statusLabel(),
-        "Engram backups for the loaded save. Refresh also shows the full status on screen once you close the menu.",
-        "Refresh", 45, function()
-            if inGame() then GameHUD.ShowMessage(Run.status()) end
-            Settings.refresh()
-        end, 1)
-
-    if recordRow then ns.removeOption(recordRow) end
-    recordRow = nil
-    if inGame() and Run.isActive() then
-        recordRow = ns.addButton(RUN_PATH, "Leaderboard record: " .. Difficulty.rankLabel(Run.lowestRank()),
-            "The lowest difficulty this run has been played on. Lowering difficulty lowers it; raising difficulty later doesn't raise it again.",
-            "OK", 45, function() end, 2)
-    end
-
-    if actionRow then ns.removeOption(actionRow) end
-    if lastAction then
-        actionRow = ns.addButton(RUN_PATH, "Last action: " .. lastAction.short, lastAction.full,
-            "Clear", 45, function()
-                lastAction = nil
-                Settings.refresh()
-            end, recordRow and 3 or 2)
-    else
-        actionRow = nil
-    end
+    buildRunSection(false)
+    Settings.resetDifficulty()
 end
 
-local function report(msg)
-    spdlog.info("[IronmanLite] " .. msg)
-    lastAction = { short = firstSentence(msg), full = msg }
-    Settings.refresh()
+-- Keeps the Current run rows up to date (level, lives) without rebuilding the page needlessly.
+local tickTimer = 0
+function Settings.tick(delta)
+    if not ns then return end
+    tickTimer = tickTimer + delta
+    if tickTimer < 2 then return end
+    tickTimer = 0
+    if forfeitArmedAt > 0 and os.time() - forfeitArmedAt > 5 then forfeitArmedAt = 0 end
+    pcall(buildRunSection, false)
 end
 
 function Settings.init()
@@ -87,54 +358,13 @@ function Settings.init()
 
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
+    ns.addSubcategory(DIFF_PATH, "Difficulty")
+    addParamControls()
 
-    ns.addButton(RUN_PATH, "Forfeit run",
-        "Ends the hardcore run for every save of it and logs it as Forfeit. The save carries on as a standard run. Press twice within 5 seconds to confirm.",
-        "Forfeit", 45, function()
-            if not inGame() then return report("Load a save first.") end
-            if os.time() - forfeitArmedAt > 5 then
-                forfeitArmedAt = os.time()
-                return report("Press Forfeit again within 5 seconds to end this hardcore run.")
-            end
-            forfeitArmedAt = 0
-            local _, msg = Run.forfeit()
-            report(msg)
-        end)
-
-    -- Change the current run's difficulty (not to Cyberpsycho; that's start-only).
-    local changeNames = { Difficulty.TIERS[1].name, Difficulty.TIERS[2].name, Difficulty.TIERS[3].name, "Custom" }
-    local changeIndex = { 1, 2, 3, Difficulty.CUSTOM }
-    ns.addSelectorString(RUN_PATH, "Change run difficulty to",
-        "Pick a difficulty, then press Apply twice. Lives don't change; storage and prices follow the new difficulty. The leaderboard keeps the lowest difficulty played.",
-        changeNames, 2, 2, function(i)
-            selectedChange = changeIndex[i]
-        end)
-    ns.addButton(RUN_PATH, "Apply difficulty change",
-        "Press twice within 5 seconds to confirm. Lowering difficulty lowers this run's leaderboard record for good.",
-        "Apply", 45, function()
-            if not inGame() then return report("Load a save first.") end
-            if os.time() - changeArmedAt > 5 then
-                changeArmedAt = os.time()
-                return report(("Press Apply again within 5 seconds to switch to %s. A lower difficulty permanently lowers the leaderboard record."):format(Difficulty.tierName(selectedChange)))
-            end
-            changeArmedAt = 0
-            local _, msg = Run.changeDifficulty(selectedChange)
-            report(msg)
-        end)
-
-    -- New runs
     local NR = "/ironmanlite/newrun"
-    ns.addSubcategory(NR, "Run setup and rules")
-    local newNames = {}
-    for i, t in ipairs(Difficulty.TIERS) do newNames[i] = ("%s (%d backup%s)"):format(t.name, t.lives, t.lives == 1 and "" or "s") end
-    newNames[Difficulty.CUSTOM] = "Custom (set below)"
-    ns.addSelectorString(NR, "Difficulty for new runs",
-        "Used when a run starts. Change it freely until then. Raising difficulty after a run starts won't count for the leaderboard.",
-        newNames, Ledger.getPref("new_difficulty", Difficulty.DEFAULT), Difficulty.DEFAULT, function(i)
-            Ledger.setPref("new_difficulty", i)
-        end)
+    ns.addSubcategory(NR, "Run rules")
     ns.addSwitch(NR, "Block saving during police chases",
-        "Edgerunner and above. Vanilla already blocks this; some police mods (such as NCPDPPE) allow it, but their saves don't keep your stars, so loading one counts as escaping and costs a backup. On: saving waits until you've lost the police.",
+        "Edgerunner and above. Vanilla already blocks this; some police mods (such as NCPDPPE) allow it, but their saves don't keep your stars. Leaving a chase costs a backup either way. On: saving waits until you've lost the police.",
         Ledger.getPref("block_chase_saves", 1) == 1, true, function(on)
             Ledger.setPref("block_chase_saves", on and 1 or 0)
         end)
@@ -143,27 +373,6 @@ function Settings.init()
         Ledger.getPref("act1_deaths", 0) == 1, false, function(on)
             Ledger.setPref("act1_deaths", on and 1 or 0)
         end)
-
-    -- Custom difficulty
-    local CU = "/ironmanlite/custom"
-    ns.addSubcategory(CU, "Custom difficulty")
-    local base = Difficulty.TIERS[Difficulty.DEFAULT]
-    local function getC(key) return Ledger.getPref("custom_" .. key, base[key]) end
-    local function setC(key, v) Ledger.setPref("custom_" .. key, v) end
-    ns.addRangeInt(CU, "Starting backups", "Also the base storage.", 1, 10, 1, getC("lives"), base.lives, function(v) setC("lives", v) end)
-    ns.addRangeInt(CU, "Backup price (thousand eddies per level)", "Price per level gained since the run started.", 1, 20, 1, getC("rate"), base.rate, function(v) setC("rate", v) end)
-    ns.addSelectorString(CU, "Purchase limit", "How many backups can be bought as V levels up.", Difficulty.CHOICES.cap, getC("cap") + 1, base.cap + 1, function(i) setC("cap", i - 1) end)
-    ns.addSwitch(CU, "Allow buying backups", "Off: no backups can be bought at all.", getC("buy") == 1, base.buy == 1, function(on) setC("buy", on and 1 or 0) end)
-    ns.addSwitch(CU, "Allow storage upgrades", "Off: storage stays at the starting amount.", getC("storage") == 1, base.storage == 1, function(on) setC("storage", on and 1 or 0) end)
-    ns.addRangeInt(CU, "Untracked-play allowance", "Times a save played without the mod is forgiven per run.", 0, 5, 1, getC("allowance"), base.allowance, function(v) setC("allowance", v) end)
-    ns.addSwitch(CU, "Police stars prime the backup", "On: leaving while wanted costs a backup unless the save you load has the same stars.", getC("wanted") == 1, base.wanted == 1, function(on) setC("wanted", on and 1 or 0) end)
-    ns.addSwitch(CU, "Mandatory boss deaths exempt", "On: dying to a story boss doesn't use a backup.", getC("boss") == 1, base.boss == 1, function(on) setC("boss", on and 1 or 0) end)
-    ns.addSelectorString(CU, "Run counts as survived at", "When the run is logged as Survived.", Difficulty.CHOICES.success, getC("success") + 1, base.success + 1, function(i) setC("success", i - 1) end)
-    ns.addSelectorString(CU, "Fast travel", "Fast travel restrictions (take effect in a later build).", Difficulty.CHOICES.ft, getC("ft") + 1, base.ft + 1, function(i) setC("ft", i - 1) end)
-    ns.addButton(CU, "Custom label", "Shows how these settings compare with the tiers.", "Check", 45, function()
-        report("Custom settings rate as " .. Difficulty.rankLabel(Difficulty.rank(Difficulty.customFromPrefs(Ledger.getPref)))
-            .. ". Each value is compared with the tiers; '+' means harder than that tier in at least one way.")
-    end)
 
     -- Status display: the HUD indicator and the optional primed/stable messages.
     local SD = "/ironmanlite/status"
@@ -230,19 +439,21 @@ function Settings.init()
         ns.addSubcategory("/ironmanlite/test", "Test build")
 
         ns.addButton("/ironmanlite/test", "Start test run on this save",
-            "Starts a hardcore run on the loaded save using 'Difficulty for new runs', flagged as a Test run. Save afterwards to keep it.",
+            "Starts a hardcore run on the loaded save using the new-run difficulty, flagged as a Test run. Save afterwards to keep it.",
             "Start", 45, function()
-                if not inGame() then return report("Load a save first.") end
+                if not inGame() then return end
                 local _, msg = Run.startTestRun(Ledger.getPref("new_difficulty", Difficulty.DEFAULT))
-                report(msg)
+                spdlog.info("[IronmanLite] " .. msg)
+                GameHUD.ShowMessage(msg)
             end)
 
         ns.addButton("/ironmanlite/test", "Restore one life",
             "Undoes one counted death for this run, including the one that ended it. Test build only.",
             "Restore", 45, function()
-                if not inGame() then return report("Load a save first.") end
+                if not inGame() then return end
                 local _, msg = Run.restoreLife()
-                report(msg)
+                spdlog.info("[IronmanLite] " .. msg)
+                GameHUD.ShowMessage(msg)
             end)
     end
 
