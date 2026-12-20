@@ -467,7 +467,13 @@ end
 -- without a clean exit. The native plugin says whether that was a crash or freeze.
 function Run.resolveLeftoverArm()
     local row = Ledger.getArmed()
-    if not row then return end
+    if not row then
+        local exit = Native.lastExit()
+        if exit == "crash" or exit == "hang" then
+            log(("Previous session ended in a %s while the backup wasn't primed: nothing to forgive."):format(exit))
+        end
+        return
+    end
     Ledger.clearArmed()
 
     local run = Ledger.getRun(row.run_id)
@@ -490,7 +496,9 @@ function Run.resolveLeftoverArm()
 
     if exit == "crash" or exit == "hang" then
         Ledger.addEvent(row.run_id, exit == "crash" and "forgiven_crash" or "forgiven_hang", row.level)
-        pendingMessages[row.run_id] = "Relic: Sync interrupted by system fault. No backup used."
+        pendingMessages[row.run_id] = exit == "crash"
+            and "Relic: Primed link dropped by a system fault. Engram intact. No backup used."
+            or "Relic: Primed link froze and dropped. Engram intact. No backup used."
         return
     end
 
