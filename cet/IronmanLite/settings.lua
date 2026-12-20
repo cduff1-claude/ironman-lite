@@ -155,15 +155,15 @@ end
 local function range(a, b, step) local t = {} for v = a, b, step do t[#t + 1] = v end return t end
 local PARAM_UI = {
     { key = "lives", label = "Starting backups", desc = "Backups at the start of a run, and the base storage. Lives already held never change when difficulty changes.",
-      values = range(10, 1, -1) },
-    { key = "rate", label = "Backup price per level", desc = "Thousand eddies, multiplied by 1 + levels gained since the run started.",
-      values = range(1, 20, 1), fmt = function(v) return v .. "k" end },
+      slider = { 1, 10 } },
+    { key = "rate", label = "Backup price per level", desc = "In thousands of eddies, multiplied by 1 + levels gained since the run started.",
+      slider = { 1, 20 } },
     { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up. Carried over: one for every level gained since the run started, saved up if unused. Use or lose: one per level, lost if not bought before the next level.",
       values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1 per level, carried over", "1 per level, use or lose" })[v + 1] end },
     { key = "buy", label = "Allow buying backups", desc = "Off: no backups can be bought at all.", switch = true, invert = true },
     { key = "storage", label = "Allow storage upgrades", desc = "Off: storage stays at the starting amount.", switch = true, invert = true },
     { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
-      values = range(5, 0, -1) },
+      slider = { 0, 5 } },
     { key = "wanted", label = "Police stars prime the backup", desc = "On: leaving during a police chase costs a backup.", switch = true },
     { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup. Off only on Cyberpsycho.", switch = true, invert = true },
     { key = "success", label = "Run must reach the end credits", desc = "Off: the run counts as survived at the point of no return.", switch = true },
@@ -259,6 +259,8 @@ local function showDraft()
         local v = draft.values[ui.key] or 0
         if ui.switch then
             ns.setOption(o, v == 1)
+        elseif ui.slider then
+            ns.setOption(o, math.max(ui.slider[1], math.min(ui.slider[2], v)))
         else
             local pos = positionOf(ui, v)
             paramPos[ui.key] = pos
@@ -388,7 +390,7 @@ end
 
 -- Native Settings UI recreates widgets each time the page opens: grey them out as they appear.
 local function hookSpawns()
-    for _, name in ipairs({ "spawnStringList", "spawnSwitch" }) do
+    for _, name in ipairs({ "spawnStringList", "spawnSwitch", "spawnRangeInt" }) do
         local inner = ns[name]
         if type(inner) == "function" then
             ns[name] = function(this, option, idx)
@@ -405,26 +407,18 @@ local function addParamControls()
             paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, guarded(ui.key, function(on)
                 onParam(ui, on and 1 or 0)
             end))
+        elseif ui.slider then
+            paramOptions[ui.key] = ns.addRangeInt(DIFF_PATH, ui.label, ui.desc, ui.slider[1], ui.slider[2], 1,
+                ui.slider[1], ui.slider[1], guarded(ui.key, function(v)
+                    onParam(ui, math.floor(v + 0.5))
+                end))
         else
             local names = {}
             for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
-            paramPos[ui.key] = 1
-            local option
-            option = ns.addSelectorString(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
+            paramOptions[ui.key] = ns.addSelectorString(DIFF_PATH, ui.label, ui.desc .. " Listed from easiest to hardest.",
                 names, 1, 1, guarded(ui.key, function(pos)
-                    if updating then return end
-                    local prev = paramPos[ui.key] or pos
-                    if math.abs(pos - prev) > 1 then
-                        -- The selector wrapped round: stay at the end instead.
-                        updating = true
-                        ns.setOption(option, prev)
-                        updating = false
-                        return
-                    end
-                    paramPos[ui.key] = pos
                     onParam(ui, ui.values[pos])
                 end))
-            paramOptions[ui.key] = option
         end
         lockable[paramOptions[ui.key]] = true
     end
