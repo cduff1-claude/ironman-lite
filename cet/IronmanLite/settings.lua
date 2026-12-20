@@ -124,7 +124,7 @@ function Settings.init()
 
     -- New runs
     local NR = "/ironmanlite/newrun"
-    ns.addSubcategory(NR, "New runs")
+    ns.addSubcategory(NR, "Run setup and rules")
     local newNames = {}
     for i, t in ipairs(Difficulty.TIERS) do newNames[i] = ("%s (%d backup%s)"):format(t.name, t.lives, t.lives == 1 and "" or "s") end
     newNames[Difficulty.CUSTOM] = "Custom (set below)"
@@ -132,6 +132,11 @@ function Settings.init()
         "Used when a run starts. Change it freely until then. Raising difficulty after a run starts won't count for the leaderboard.",
         newNames, Ledger.getPref("new_difficulty", Difficulty.DEFAULT), Difficulty.DEFAULT, function(i)
             Ledger.setPref("new_difficulty", i)
+        end)
+    ns.addSwitch(NR, "Block saving during police chases",
+        "Edgerunner and above. Vanilla already blocks this; some police mods (such as NCPDPPE) allow it, but their saves don't keep your stars, so loading one counts as escaping and costs a backup. On: saving waits until you've lost the police.",
+        Ledger.getPref("block_chase_saves", 1) == 1, true, function(on)
+            Ledger.setPref("block_chase_saves", on and 1 or 0)
         end)
     ns.addSwitch(NR, "Count Act 1 deaths",
         "Runs start at the beginning of a new game instead of after Viktor's visit, so deaths before the relic count too. (Takes effect in a later test build.)",
@@ -187,6 +192,11 @@ function Settings.init()
         -400, 400, 5, Ledger.getPref("hud_nudge_y", 0), 0, function(v)
             Ledger.setPref("hud_nudge_y", v)
             Hud.relayout()
+        end)
+    ns.addSwitch(SD, "Hide indicator during calls",
+        "Hides the indicator while the call panel is on screen.",
+        Ledger.getPref("hud_hide_calls", 1) == 1, true, function(on)
+            Ledger.setPref("hud_hide_calls", on and 1 or 0)
         end)
     ns.addSwitch(SD, "Indicator follows health bar",
         "Under stamina bar only: moves the indicator up while the health and stamina bars are hidden.",

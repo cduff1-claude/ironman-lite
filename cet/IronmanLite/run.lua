@@ -25,6 +25,7 @@ local state = {
     lastLevel = 0,
     released = false,
     quietTime = 0,
+    chaseLocked = false,
 }
 
 -- Messages about something that happened while the run wasn't loaded (for example a death
@@ -108,6 +109,7 @@ end
 -- Called a few seconds after every load (and after CET reloads mid-game).
 function Run.markLoaded()
     if Config.DEV then Ledger.debug("Session boundary (markLoaded)") end
+    state.chaseLocked = false -- save locks don't survive a load
     state.active = false
     state.deathHandled = false
     state.loadTime = os.time()
@@ -230,6 +232,31 @@ local function inCombat(player)
     return bb:GetInt(defs.PlayerStateMachine.Combat) == EnumInt(gamePSMCombat.InCombat)
 end
 
+-- Save lock during police chases. Vanilla already locks saving while wanted (PreventionSystem);
+-- mods such as NCPDPPE lift that. This adds Ironman Lite's own lock through the game's
+-- SaveLocksManager, independent of the police system, so it applies either way. Locks aren't
+-- saved, so a load always starts unlocked.
+local CHASE_LOCK = "IronmanLiteChase"
+local function setChaseLock(on)
+    if on == state.chaseLocked then return end
+    local ok, err = pcall(function()
+        local game = Game.GetPlayer():GetGame()
+        if on then
+            SaveLocksManager.RequestSaveLockAdd(game, CName.new(CHASE_LOCK))
+        else
+            SaveLocksManager.RequestSaveLockRemove(game, CName.new(CHASE_LOCK))
+        end
+    end)
+    if ok then
+        state.chaseLocked = on
+        log(on and "Saving locked during police chase." or "Chase save lock removed.")
+    elseif not state.chaseLockErrorLogged then
+        state.chaseLockErrorLogged = true
+        log("Couldn't set the chase save lock: " .. tostring(err))
+    end
+end
+Run._setChaseLock = setChaseLock
+
 -- Police wanted level (number of stars). Tries the HUD's wanted-bar data first, then the
 -- police system. Returns the level and which source worked, or nil if neither could be read.
 local function wantedLevel(player)
@@ -299,6 +326,7 @@ function Run.pollArming(delta)
     if not state.active or state.deathHandled or not player or player:IsReplacer() then
         Run.disarm()
         state.released = false
+        if state.chaseLocked and player then setChaseLock(false) end
         return
     end
 
@@ -400,6 +428,8 @@ function Run.pollArming(delta)
             end
         end
     end
+
+    setChaseLock(wanted and Ledger.getPref("block_chase_saves", 1) == 1)
 
     if not combat and not wanted then
         state.released = false
@@ -680,6 +710,20 @@ function Run.hudState()
         local stamina = pools:GetStatPoolValue(id, gamedataStatPoolType.Stamina, true) or 0
         barsHidden = health >= 99.5 and stamina >= 99.5 and not state.inCombatNow
     end)
+    -- Hide while the incoming/active call panel is on screen (it opens where the indicator sits).
+    local inCall = false
+    pcall(function()
+        local defs = Game.GetAllBlackboardDefs()
+        local v = Game.GetBlackboardSystem():Get(defs.UI_ComDevice):GetVariant(defs.UI_ComDevice.PhoneCallInformation)
+        if v then
+            local info = FromVariant(v)
+            local phase = EnumInt(info.callPhase)
+            inCall = phase == 1 or phase == 2 -- IncomingCall, StartCall
+        end
+    end)
+    if inCall and Ledger.getPref("hud_hide_calls", 1) == 1 then
+        return { visible = false }
+    end
     return { visible = true, text = text, mode = mode, barsHidden = barsHidden }
 end
 
