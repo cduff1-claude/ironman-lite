@@ -871,7 +871,9 @@ function Run.hudState()
     end
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
-    local mode = (player:IsReplacer() or inBraindance()) and "johnny" or (state.armed and "primed" or "stable")
+    -- Hidden while playing as Johnny and during braindances: V's backups don't apply there.
+    if player:IsReplacer() or inBraindance() then return { visible = false } end
+    local mode = state.armed and "primed" or "stable"
     -- "Active" for the indicator's auto-hide: in combat, primed, or a weapon in hand.
     local weaponOut = false
     pcall(function()

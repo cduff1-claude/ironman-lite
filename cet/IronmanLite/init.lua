@@ -44,6 +44,7 @@ registerForEvent("onInit", function()
     GameSession.OnEnd(function()
         Run.onLeaveSession("session ended")
         Run.markLoaded()
+        Hud.reset()
         FastTravel.reset()
         Settings.refresh()
     end)
@@ -77,7 +78,8 @@ registerForEvent("onUpdate", function(delta)
     Native.heartbeat()
     Cron.Update(delta)
     Run.pollArming(delta)
-    Hud.update(delta, Run.hudState)
+    -- Only touch the HUD while a game is actually running (not during loads or menus).
+    if GameSession.IsLoaded() then Hud.update(delta, Run.hudState) end
     if Settings then Settings.tick(delta) end
     Viktor.tick(delta)
     FastTravel.tick(delta)
