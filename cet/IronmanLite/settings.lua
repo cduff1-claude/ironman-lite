@@ -84,8 +84,21 @@ local function listSlider(path, label, desc, names, pos, callback, index)
     return o
 end
 
+local ignoreUntil = 0
 local function setList(o, pos)
-    ns.setOption(o, pos)
+    o.currentValue = pos
+    local c = o.controller
+    if c then
+        pcall(function()
+            if IsDefined(c) then
+                c.newValue = pos
+                local slider = c.sliderWidget:GetControllerByType("inkSliderController")
+                slider:Setup(o.min, o.max, pos, o.step)
+            end
+        end)
+    end
+    -- Slider events from moving it can arrive a moment later with stale values: ignore them.
+    ignoreUntil = os.clock() + 0.3
     listText(o)
 end
 
@@ -95,6 +108,7 @@ local function hookLists()
     listHooked = true
     -- The settings screen's controller (Observe can only be registered during onInit).
     Observe("SettingsMainGameController", "OnInitialize", function(this) mainController = this end)
+    Observe("SettingsMainGameController", "PopulateCategorySettingsOptions", function(this) mainController = this end)
     Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
     -- After Native Settings UI writes the number, put the name back.
     ObserveAfter("SettingsSelectorControllerInt", "Refresh", function(this)
@@ -330,6 +344,10 @@ end
 
 local function onParam(ui, value)
     if updating then return end
+    if os.clock() < ignoreUntil then
+        Cron.After(0.35, function() if os.clock() >= ignoreUntil then showDraft() end end)
+        return
+    end
     if draft.index == Difficulty.CYBERPSYCHO then
         -- Cyberpsycho can't be customised: put the value back.
         Cron.After(0.05, showDraft)
@@ -477,7 +495,7 @@ local tickTimer = 0
 function Settings.tick(delta)
     if not ns then return end
     -- Keep list sliders showing names (Native Settings UI writes numbers when it builds them).
-    if mainController then
+    do
         for o in pairs(listOptions) do
             if o.controller then
                 pcall(function()
