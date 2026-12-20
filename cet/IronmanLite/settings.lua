@@ -124,8 +124,8 @@ local PARAM_UI = {
       values = range(10, 1, -1) },
     { key = "rate", label = "Backup price per level", desc = "Thousand eddies, multiplied by 1 + levels gained since the run started.",
       values = range(1, 20, 1), fmt = function(v) return v .. "k" end },
-    { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up.",
-      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1 per level gained (carries over)", "1 per level (no carry-over)" })[v + 1] end },
+    { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up. Carried over: one for every level gained since the run started, saved up if unused. Use or lose: one per level, lost if not bought before the next level.",
+      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1 per level, carried over", "1 per level, use or lose" })[v + 1] end },
     { key = "buy", label = "Allow buying backups", desc = "Off: no backups can be bought at all.", switch = true, invert = true },
     { key = "storage", label = "Allow storage upgrades", desc = "Off: storage stays at the starting amount.", switch = true, invert = true },
     { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
@@ -442,7 +442,7 @@ function Settings.init()
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
     ns.addSelectorString(SD, "Indicator position",
-        "Where the indicator sits. Fine-tune it with the offsets below.",
+        "Where the indicator sits. Above phone: bottom left. Right of stamina bar: clear of the call panel. Fine-tune it with the offsets below.",
         posNames, Ledger.getPref("hud_position", 1), 1, function(index)
             Ledger.setPref("hud_position", index)
             Hud.relayout()

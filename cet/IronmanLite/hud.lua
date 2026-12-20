@@ -9,8 +9,8 @@ local Hud = {}
 -- raise: how far the indicator moves up while the health and stamina bars are hidden.
 local POSITIONS = {
     { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95 },
-    { name = "Above phone (bottom left)", anchor = "BottomLeft", x = 70, y = 470, raise = 0 },
-    { name = "Right of stamina bar (clear of calls)", anchor = "TopLeft", x = 850, y = 160, raise = 0 },
+    { name = "Above phone", anchor = "BottomLeft", x = 70, y = 470, raise = 0 },
+    { name = "Right of stamina bar", anchor = "TopLeft", x = 850, y = 160, raise = 0 },
 }
 local RAISE_DELAY = 3 -- seconds the bars must stay hidden before moving up
 local IDLE_HIDE_DELAY = 3 -- auto-hide: seconds after combat ends / weapon holstered
