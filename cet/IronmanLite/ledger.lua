@@ -174,6 +174,10 @@ function Ledger.setPref(key, value)
     return exec(("INSERT OR REPLACE INTO prefs (key, value) VALUES ('%s', %d)"):format(key, value))
 end
 
+function Ledger.clearPrefs(prefix)
+    return exec(("DELETE FROM prefs WHERE key LIKE '%s%%'"):format(prefix))
+end
+
 -- Why the backup is primed, kept with the armed row so a killed game can be judged.
 function Ledger.setArmedReason(combat, stars)
     return exec(("UPDATE armed SET combat = %d, stars = %d WHERE id = 1"):format(combat and 1 or 0, stars or 0))

@@ -539,16 +539,16 @@ function Run.startTestRun(index)
     end
     setFact(Config.FACT.run, runId)
     applyDifficulty(index, values)
-    setFact(Config.FACT.lowest, Difficulty.rank(values))
+    setFact(Config.FACT.lowest, Difficulty.rankFor(index, values))
     setFact(Config.FACT.bought, 0)
     setFact(Config.FACT.upgrades, 0)
     setFact(Config.FACT.test, 1)
     setFact(Config.FACT.announced, 1)
-    log(("Test run %d started at level %d on %s."):format(runId, level, Difficulty.rankLabel(Difficulty.rank(values))))
+    log(("Test run %d started at level %d on %s."):format(runId, level, Difficulty.rankLabel(Difficulty.rankFor(index, values))))
     Run.evaluate(false)
     -- A fresh run isn't in grace.
     state.loadTime = 0
-    return true, ("Test run started on %s. Save now to keep it. %s"):format(Difficulty.rankLabel(Difficulty.rank(values)), livesLine())
+    return true, ("Test run started on %s. Save now to keep it. %s"):format(Difficulty.rankLabel(Difficulty.rankFor(index, values)), livesLine())
 end
 
 -- Change the loaded run's difficulty. Lives don't change; storage and prices follow the new
@@ -561,7 +561,7 @@ function Run.changeDifficulty(index, values)
     values = values or valuesFor(index)
     if not values then return false, "Unknown difficulty." end
     local oldRank = Run.currentRank()
-    local newRank = Difficulty.rank(values)
+    local newRank = Difficulty.rankFor(index, values)
     applyDifficulty(index, values)
     local lowest = getFact(Config.FACT.lowest)
     if lowest == 0 or newRank < lowest then
@@ -614,7 +614,9 @@ function Run.economy()
 end
 
 function Run.currentRank()
-    return Difficulty.rank(currentValues())
+    local index = getFact(Config.FACT.diff)
+    if index == 0 then index = Difficulty.DEFAULT end
+    return Difficulty.rankFor(index, currentValues())
 end
 
 function Run.lowestRank()

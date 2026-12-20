@@ -10,6 +10,7 @@ local Run = require("run")
 local Difficulty = require("difficulty")
 local GameHUD = require("lib/GameHUD")
 local GameSession = require("lib/GameSession")
+local Cron = require("lib/Cron")
 
 local Settings = {}
 
@@ -49,16 +50,8 @@ local function runLines()
             "Engram backups stored, and storage. Each one is an allowed death." }
     end
 
-    local cost
-    if not e.canBuy then
-        cost = "not available on this difficulty"
-    else
-        cost = ("%dk eddies (level %d)"):format(e.price, e.level)
-        if e.storageFull then cost = cost .. " - storage full"
-        elseif e.capReached then cost = cost .. (" - limit reached until level %d"):format(e.level + 1) end
-    end
-    lines[#lines + 1] = { "Backup cost: " .. cost,
-        "Price of the next backup from Viktor. Rises with every level V gains during the run." }
+    lines[#lines + 1] = { "Backup cost: " .. (e.canBuy and ("%dk eddies"):format(e.price) or "not available on this difficulty"),
+        "Price of a backup from Viktor at V's current level. Rises with every level V gains during the run." }
 
     local storage
     local total = #Run.STORAGE_UPGRADES
@@ -66,12 +59,10 @@ local function runLines()
         storage = "not available on this difficulty"
     elseif not e.nextUpgrade then
         storage = ("all %d upgrades bought"):format(total)
+    elseif e.level >= e.nextUpgrade.level then
+        storage = ("%dk - %s of %d"):format(e.nextUpgrade.cost, ordinal(e.upgrades + 1), total)
     else
-        local n = e.upgrades + 1
-        local when = e.level >= e.nextUpgrade.level and "available now"
-            or ("available level %d"):format(e.nextUpgrade.level)
-        if Config.DEV and e.level < e.nextUpgrade.level then when = when .. " (test build: now)" end
-        storage = ("%dk - %s - %s of %d"):format(e.nextUpgrade.cost, when, ordinal(n), total)
+        storage = ("%dk - available level %d - %s of %d"):format(e.nextUpgrade.cost, e.nextUpgrade.level, ordinal(e.upgrades + 1), total)
     end
     lines[#lines + 1] = { "Storage cost: " .. storage, "Next +1 storage upgrade from Viktor." }
 
@@ -139,7 +130,8 @@ local PARAM_UI = {
 local base = { index = Difficulty.DEFAULT, values = {}, inRun = false }
 local draft = { index = Difficulty.DEFAULT, values = {} }
 local tierOption = nil
-local tierChoices = {}       -- selector position -> difficulty index
+local tierChoices = {}       -- selector position -> { index = difficulty index, values = ... }
+local selectorSig = nil
 local paramOptions = {}      -- key -> option
 local paramPos = {}          -- key -> current selector position (for the no-wrap check)
 local tailRows = {}
@@ -170,26 +162,33 @@ local function matchTier(values)
     return Difficulty.CUSTOM
 end
 
+local function customName(values)
+    return "Custom (" .. Difficulty.rankLabel(Difficulty.rankFor(Difficulty.CUSTOM, values)) .. ")"
+end
+
 local function positionOf(ui, v)
     for i, x in ipairs(ui.values) do if x == v then return i end end
     -- Out of range (older custom values): nearest end.
     return (v > ui.values[1]) == (ui.values[#ui.values] > ui.values[1]) and #ui.values or 1
 end
 
-local buildTail
+local buildTail, buildSelector
+
+-- The custom entry in the selector: the one being edited, otherwise the applied one.
+local function customEntry()
+    if draft.index == Difficulty.CUSTOM then return draft.values end
+    if base.index == Difficulty.CUSTOM then return base.values end
+    return nil
+end
 
 -- Show the draft's values on every control.
 local function showDraft()
     updating = true
-    for pos, idx in ipairs(tierChoices) do
-        if idx == draft.index then ns.setOption(tierOption, pos) end
-    end
     for _, ui in ipairs(PARAM_UI) do
         local o = paramOptions[ui.key]
         local v = draft.values[ui.key] or 0
         if ui.switch then
-            local on = v == 1
-            ns.setOption(o, on)
+            ns.setOption(o, v == 1)
         else
             local pos = positionOf(ui, v)
             paramPos[ui.key] = pos
@@ -197,54 +196,59 @@ local function showDraft()
         end
     end
     updating = false
+    buildSelector()
     buildTail()
-end
-
-local function savedCustom()
-    if base.index == Difficulty.CUSTOM then return copy(base.values) end
-    return Difficulty.customFromPrefs(Ledger.getPref)
 end
 
 local function onTier(pos)
     if updating then return end
-    local idx = tierChoices[pos]
-    draft.index = idx
-    draft.values = idx == Difficulty.CUSTOM and savedCustom() or copy(Difficulty.TIERS[idx])
-    showDraft()
+    local choice = tierChoices[pos]
+    if not choice then return end
+    draft.index = choice.index
+    draft.values = copy(choice.values)
+    -- The selector may need rebuilding (an unsaved custom entry goes away), which can't be
+    -- done from inside its own change handler.
+    Cron.After(0.05, showDraft)
 end
 
 local function onParam(ui, value)
     if updating then return end
+    if draft.index == Difficulty.CYBERPSYCHO then
+        -- Cyberpsycho can't be customised: put the value back.
+        Cron.After(0.05, showDraft)
+        return
+    end
     draft.values[ui.key] = value
     draft.index = matchTier(draft.values)
     showDraft()
 end
 
 local function draftLabel()
-    local name = Difficulty.tierName(draft.index)
-    local label = Difficulty.rankLabel(Difficulty.rank(draft.values))
-    if draft.index == Difficulty.CUSTOM then return ("Custom (rated %s)"):format(label) end
-    return name
+    if draft.index == Difficulty.CUSTOM then return customName(draft.values) end
+    return Difficulty.tierName(draft.index)
 end
 
 local function leaderboardPreview()
-    local r = Difficulty.rank(draft.values)
+    local r = Difficulty.rankFor(draft.index, draft.values)
     if base.inRun then r = math.min(r, Run.lowestRank()) end
     return Difficulty.rankLabel(r)
+end
+
+local function saveCustom()
+    Ledger.clearPrefs("custom_")
+    if draft.index == Difficulty.CUSTOM then
+        for k, v in pairs(draft.values) do Ledger.setPref("custom_" .. k, v) end
+    end
 end
 
 local function apply()
     if base.inRun then
         local ok, msg = Run.changeDifficulty(draft.index, copy(draft.values))
         spdlog.info("[IronmanLite] " .. msg)
-        if ok and draft.index == Difficulty.CUSTOM then
-            for k, v in pairs(draft.values) do Ledger.setPref("custom_" .. k, v) end
-        end
+        if ok then saveCustom() end
     else
         Ledger.setPref("new_difficulty", draft.index)
-        if draft.index == Difficulty.CUSTOM then
-            for k, v in pairs(draft.values) do Ledger.setPref("custom_" .. k, v) end
-        end
+        saveCustom()
     end
     Settings.resetDifficulty()
 end
@@ -254,49 +258,59 @@ buildTail = function()
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
     add(infoRow(DIFF_PATH, "New difficulty: " .. draftLabel(),
-        "Custom settings are rated as the hardest tier they match or beat on every setting; '+' means harder than it in at least one."))
+        "Custom settings are rated as the hardest tier they match or beat on every setting; '+' means harder than it in at least one, '-' easier than Choom in at least one."))
     add(infoRow(DIFF_PATH, "New leaderboard difficulty: " .. leaderboardPreview(),
         "What the leaderboard will show for this run."))
     add(infoRow(DIFF_PATH, "The leaderboard shows the lowest difficulty used in a run.",
         "Lowering difficulty lowers the run's leaderboard difficulty for good. Raising it later doesn't raise it again. Lives never change when difficulty changes; storage and prices follow the new difficulty."))
     if changed() then
         add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
-            Settings.resetDifficulty()
+            Cron.After(0.05, Settings.resetDifficulty)
         end))
         add(ns.addButton(DIFF_PATH, base.inRun and "Apply to this run" or "Apply to new runs",
             base.inRun and "Switches the loaded run to the new difficulty." or "New runs will start on this difficulty.",
-            "Apply", 45, apply))
+            "Apply", 45, function() Cron.After(0.05, apply) end))
     end
 end
 
-local function buildDifficultySection()
-    -- Tier selector (rebuilt when whether a run is loaded changes, since Cyberpsycho is start-only).
-    if tierOption then ns.removeOption(tierOption) end
-    tierChoices = {}
-    local names = {}
+-- Selector entries in order of difficulty: the tiers, plus a custom entry (when there is one)
+-- placed by its rating. Cyberpsycho is start-only, so it's left out mid-run.
+buildSelector = function()
+    local entries = {}
     for i, t in ipairs(Difficulty.TIERS) do
         if i ~= Difficulty.CYBERPSYCHO or allowCyberpsycho() then
-            tierChoices[#tierChoices + 1] = i
-            names[#names + 1] = t.name
+            entries[#entries + 1] = { index = i, values = t, rank = Difficulty.rankFor(i, t), name = t.name }
         end
     end
-    tierChoices[#tierChoices + 1] = Difficulty.CUSTOM
-    names[#names + 1] = "Custom"
-    local current = 1
-    for pos, idx in ipairs(tierChoices) do if idx == draft.index then current = pos end end
+    local cv = customEntry()
+    if cv then
+        entries[#entries + 1] = { index = Difficulty.CUSTOM, values = cv,
+            rank = Difficulty.rankFor(Difficulty.CUSTOM, cv), name = customName(cv) }
+    end
+    table.sort(entries, function(a, b) return a.rank < b.rank end)
+
+    local names, current = {}, 1
+    for pos, e in ipairs(entries) do
+        names[pos] = e.name
+        if e.index == draft.index then current = pos end
+    end
+    local sig = table.concat(names, "|") .. "#" .. current .. (base.inRun and "R" or "N")
+    if sig == selectorSig then return end
+    selectorSig = sig
+    tierChoices = entries
+    if tierOption then ns.removeOption(tierOption) end
     tierOption = ns.addSelectorString(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
-        base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts."
-            or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard.",
+        (base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts. "
+            or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard. ")
+            .. "Change any setting below to make a custom difficulty; once applied it's kept here until you apply a standard one.",
         names, current, current, onTier, 1)
 end
 
 function Settings.resetDifficulty()
     if not ns then return end
     local idx, values, inRun = Run.difficultyBase()
-    local rebuildSelector = inRun ~= base.inRun or idx ~= base.index or tierOption == nil
     base = { index = idx, values = values, inRun = inRun }
     draft = { index = idx, values = copy(values) }
-    if rebuildSelector then buildDifficultySection() end
     showDraft()
 end
 

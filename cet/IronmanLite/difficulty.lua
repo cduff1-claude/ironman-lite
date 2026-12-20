@@ -92,6 +92,13 @@ function D.rank(values)
     return best.tier * 2 + (best.plus and 1 or 0)
 end
 
+-- A custom difficulty is never rated above Fixer+: Cyberpsycho can't be customised.
+function D.rankFor(index, values)
+    local r = D.rank(values)
+    if index == D.CUSTOM then r = math.min(r, D.CYBERPSYCHO * 2 - 1) end
+    return r
+end
+
 function D.rankLabel(rank)
     if rank <= 1 then return D.TIERS[1].name .. "-" end
     local tier = math.floor(rank / 2)
