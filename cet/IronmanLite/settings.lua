@@ -166,7 +166,6 @@ local tierChoices = {}       -- selector position -> { index = difficulty index,
 local selectorSig = nil
 local paramOptions = {}      -- key -> option
 local tailRows = {}
-local diffText = {}         -- the preview lines and the note
 local updating = false
 
 local function sameValues(a, b)
@@ -198,7 +197,7 @@ local function positionOf(ui, v)
     return (v > ui.values[1]) == (ui.values[#ui.values] > ui.values[1]) and #ui.values or 1
 end
 
-local buildTail, buildSelector, draftLabel
+local buildTail, buildSelector
 
 -- The custom entry in the selector: the one being edited, otherwise the applied one.
 local function customEntry()
@@ -246,11 +245,6 @@ local function onParam(ui, value)
     showDraft()
 end
 
-draftLabel = function()
-    if draft.index == Difficulty.CUSTOM then return customName(draft.values) end
-    return Difficulty.tierName(draft.index)
-end
-
 local function leaderboardPreview()
     local r = Difficulty.rankFor(draft.index, draft.values)
     if base.inRun then r = math.min(r, Run.lowestRank()) end
@@ -280,14 +274,10 @@ buildTail = function()
     for _, o in ipairs(tailRows) do ns.removeOption(o) end
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
-    if diffText[1] then
-        Widgets.setText(diffText[1], "New difficulty: " .. draftLabel(),
-            "Custom settings are rated as the hardest tier they match or beat on every setting; + means harder than it in at least one, - easier than Choom in at least one.")
-        Widgets.setText(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview(),
-            "What the leaderboard will show for this run.")
-        Widgets.setText(diffText[3], "The leaderboard shows the lowest difficulty used in a run.",
-            "Lowering difficulty lowers the run's leaderboard difficulty for good; raising it later doesn't raise it again. Backups held never change when difficulty changes; storage and prices follow the new difficulty.")
-    end
+    -- Shown as a button so the value sits on the right like the settings; pressing it does nothing.
+    add(ns.addButton(DIFF_PATH, "New leaderboard difficulty",
+        "What the leaderboard will show for this run. The leaderboard shows the lowest difficulty used in a run: lowering difficulty lowers it for good, and raising it later doesn't raise it again. Backups held never change when difficulty changes; storage and prices follow the new difficulty.",
+        leaderboardPreview(), 45, function() end))
     if changed() then
         add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
             Cron.After(0.05, Settings.resetDifficulty)
@@ -387,7 +377,6 @@ function Settings.init()
     ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty")
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     addParamControls()
-    for i = 1, 3 do diffText[i] = Widgets.textRow(DIFF_PATH) end
 
     local NR = RULES_PATH
     ns.addSubcategory(NR, "Run rules")
@@ -415,7 +404,7 @@ function Settings.init()
         "In combat or weapon drawn: shows while in combat, primed or holding a weapon, and for a few seconds after loading; hides 3 seconds after. Kinder to OLED screens.",
         { "Always", "Combat or weapon drawn" }, Ledger.getPref("hud_visibility", 2), function(i)
             Ledger.setPref("hud_visibility", i)
-        end)
+        end, nil, 2)
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
     Widgets.listSlider(SD, "Indicator position",
@@ -423,7 +412,7 @@ function Settings.init()
         posNames, Ledger.getPref("hud_position", 1), function(index)
             Ledger.setPref("hud_position", index)
             Hud.relayout()
-        end)
+        end, nil, 1)
     ns.addRangeInt(SD, "Indicator horizontal offset",
         "Moves the indicator left (negative) or right (positive).",
         -400, 400, 5, Ledger.getPref("hud_nudge_x", 0), 0, function(v)
@@ -485,6 +474,12 @@ function Settings.init()
                 GameHUD.ShowMessage(msg)
             end)
     end
+
+    -- The menu's Defaults button: on the difficulty page it discards unapplied changes (back to
+    -- the difficulty in use); elsewhere it restores each setting's default as normal.
+    ns.registerRestoreDefaultsCallback("/ironmanlitediff", true, function()
+        Cron.After(0.05, Settings.resetDifficulty)
+    end)
 
     Run.onChange(Settings.refresh)
     Settings.refresh()

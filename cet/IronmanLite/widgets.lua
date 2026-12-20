@@ -112,10 +112,11 @@ local function showName(o)
     end)
 end
 
--- callback(position) gets the 1-based position in names.
-function Widgets.listSlider(path, label, desc, names, pos, callback, index)
+-- callback(position) gets the 1-based position in names. default: position restored by the
+-- menu's Defaults button (defaults to pos).
+function Widgets.listSlider(path, label, desc, names, pos, callback, index, default)
     local o
-    o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, pos, function(v)
+    o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, default or pos, function(v)
         local p = math.floor(v + 0.5)
         -- Moving a slider from code (Widgets.setList) can produce a late event carrying its old
         -- position. That isn't the player's choice: put the slider back instead.
