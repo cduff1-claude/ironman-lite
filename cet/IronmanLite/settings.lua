@@ -280,7 +280,7 @@ local function changed()
 end
 
 local function allowCyberpsycho()
-    return not base.inRun or base.index == Difficulty.CYBERPSYCHO
+    return true
 end
 
 -- The tier these values exactly match, or Custom.
@@ -415,7 +415,7 @@ buildTail = function()
 end
 
 -- Selector entries in order of difficulty: the tiers, plus a custom entry (when there is one)
--- placed by its rating. Cyberpsycho is start-only, so it's left out mid-run.
+-- placed by its rating.
 buildSelector = function()
     local entries = {}
     for i, t in ipairs(Difficulty.TIERS) do
@@ -442,7 +442,7 @@ buildSelector = function()
     if tierOption then ns.removeOption(tierOption) end
     if tierOption then listOptions[tierOption] = nil end
     tierOption = listSlider(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
-        (base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts. "
+        (base.inRun and "Cycle through to preview a change below, then Apply. "
             or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard. ")
             .. "Change any setting below to make a custom difficulty; once applied it's kept here until you apply a standard one.",
         names, current, guarded("selector", onTier), 1)

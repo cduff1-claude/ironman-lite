@@ -555,9 +555,6 @@ end
 -- difficulty. The lowest difficulty ever played is kept for the leaderboard.
 function Run.changeDifficulty(index, values)
     if not state.active then return false, "No active run on this save." end
-    if index == Difficulty.CYBERPSYCHO and getFact(Config.FACT.diff) ~= Difficulty.CYBERPSYCHO then
-        return false, "Cyberpsycho can only be chosen when a run starts."
-    end
     values = values or valuesFor(index)
     if not values then return false, "Unknown difficulty." end
     local oldRank = Run.currentRank()
