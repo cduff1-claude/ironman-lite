@@ -50,7 +50,10 @@ registerForEvent("onInit", function()
 
     -- Two death signals; Run.onDeath counts only one per life.
     GameSession.OnDeath(function() Run.onDeath("GameSession") end)
-    Observe("PlayerPuppet", "OnDeath", function() Run.onDeath("PlayerPuppet.OnDeath") end)
+    Observe("PlayerPuppet", "OnDeath", function(_, evt)
+        Run.noteKiller(evt)
+        Run.onDeath("PlayerPuppet.OnDeath")
+    end)
 
     -- Fires for manual saves, quicksaves and autosaves.
     Observe("gameuiInGameMenuGameController", "OnSavingComplete", function(_, success)

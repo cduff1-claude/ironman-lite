@@ -168,6 +168,32 @@ function Run.evaluate(showMessage)
     if showMessage then GameHUD.ShowMessage(state.statusText) end
 end
 
+-- Records who killed V and the job being tracked, to build the list of mandatory boss fights
+-- (whose deaths will be exempt). Diagnostic only for now.
+function Run.noteKiller(evt)
+    local ok, err = pcall(function()
+        local killer = evt and evt.instigator
+        local record, rarity, name = "none", "?", "?"
+        if killer and IsDefined(killer) then
+            pcall(function() record = TDBID.ToStringDEBUG(killer:GetRecordID()) end)
+            pcall(function() rarity = tostring(EnumValueToString("gamedataNPCRarity", EnumInt(killer:GetNPCRarity()))) end)
+            pcall(function() name = GetLocalizedTextByKey(killer:GetDisplayName()) end)
+            if name == "" or name == "?" then pcall(function() name = killer:GetDisplayName() end) end
+        end
+        local job = "?"
+        pcall(function()
+            local jm = Game.GetJournalManager()
+            local entry = jm:GetTrackedEntry()
+            local quest = jm:GetParentEntry(jm:GetParentEntry(entry))
+            job = quest:GetId() .. " / " .. entry:GetId()
+        end)
+        local msg = ("Killed by %s [%s, rarity %s] during %s"):format(tostring(name), record, rarity, job)
+        log(msg)
+        Ledger.debug(msg)
+    end)
+    if not ok then log("Couldn't record the killer: " .. tostring(err)) end
+end
+
 function Run.onDeath(source)
     if not state.active or state.deathHandled then return end
 
