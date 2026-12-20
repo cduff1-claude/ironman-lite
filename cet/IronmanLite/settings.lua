@@ -148,15 +148,18 @@ local PARAM_UI = {
     { key = "wanted", label = "NCPD wanted stars",
       desc = "Whether police stars prime the backup, so loading, quitting or closing the game during a chase costs a backup.",
       values = { 0, 1 }, names = { "Leaving allowed", "Leaving counts as death" } },
-    { key = "boss", label = "Mandatory bosses",
-      desc = "Whether dying to a story boss you can't avoid uses a backup.",
-      values = { 1, 0 }, names = { "Deaths don't count", "Deaths count" } },
-    { key = "success", label = "Run completion",
-      desc = "When the run is logged as survived.",
-      values = { 0, 1 }, names = { "Point of no return", "End credits" } },
     { key = "ft", label = "Fast travel",
       desc = "Fast travel restrictions (take effect in a later build).",
       values = { 0, 1, 2 }, names = { "Allowed", "Metro only", "Disabled" } },
+    { key = "boss", label = "Mandatory bosses",
+      desc = "Whether dying to a story boss you can't avoid uses a backup.",
+      values = { 1, 0 }, names = { "Deaths don't count", "Deaths count" } },
+    { key = "act1", label = "Act 1",
+      desc = "Deaths before Viktor's visit in Playing for Time, when the run would otherwise start. Deaths cost eddies: each Act 1 death costs money instead of a backup (amount to be decided). Deaths count: the run starts with the new game and Act 1 deaths use backups. Takes effect in a later build.",
+      values = { 0, 1, 2 }, names = { "Deaths don't count", "Deaths cost eddies", "Deaths count" } },
+    { key = "success", label = "Run completion",
+      desc = "When the run is logged as survived.",
+      values = { 0, 1 }, names = { "Point of no return", "End credits" } },
 }
 
 local base = { index = Difficulty.DEFAULT, values = {}, inRun = false }
@@ -245,11 +248,6 @@ local function onParam(ui, value)
     showDraft()
 end
 
-local function leaderboardPreview()
-    local r = Difficulty.rankFor(draft.index, draft.values)
-    if base.inRun then r = math.min(r, Run.lowestRank()) end
-    return Difficulty.rankLabel(r)
-end
 
 local function saveCustom()
     Ledger.clearPrefs("custom_")
@@ -281,10 +279,6 @@ buildTail = function()
     for _, o in ipairs(tailRows) do ns.removeOption(o) end
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
-    -- Shown as a button so the value sits on the right like the settings; pressing it does nothing.
-    add(ns.addButton(DIFF_PATH, "New leaderboard difficulty",
-        "What the leaderboard will show for this run. The leaderboard shows the lowest difficulty used in a run: lowering difficulty lowers it for good, and raising it later doesn't raise it again. Backups held never change when difficulty changes; storage and prices follow the new difficulty.",
-        leaderboardPreview(), 45, function() end))
     if not changed() then
         applyArmedAt = 0
         return
@@ -299,8 +293,8 @@ buildTail = function()
         label = "Apply to this run"
     end
     add(ns.addButton(DIFF_PATH, label,
-        base.inRun and "Switches the loaded run to this difficulty. If that lowers the leaderboard difficulty, press twice within 5 seconds to confirm. The Defaults button discards unapplied changes."
-            or "New runs will start on this difficulty. The Defaults button discards unapplied changes.",
+        base.inRun and "Switches the loaded run to this difficulty. The leaderboard shows the lowest difficulty used in a run, so if this lowers it, press twice within 5 seconds to confirm. Backups held don't change; storage and prices follow the new difficulty. Unapplied changes are discarded when you leave this page."
+            or "New runs will start on this difficulty. Unapplied changes are discarded when you leave this page.",
         "Apply", 45, function()
             if lowersLeaderboard() and not (applyArmedAt > 0 and os.time() - applyArmedAt <= 5) then
                 applyArmedAt = os.time()
@@ -402,7 +396,14 @@ function Settings.init()
     ns.addSubcategory(RUN_PATH, "Current run")
     for i = 1, 6 do runText[i] = Widgets.textRow(RUN_PATH) end
 
-    ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty")
+    -- Leaving the page (or the menu) discards unapplied changes, and says so once back in game.
+    ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty", function()
+        if changed() then
+            GameHUD.ShowMessage("Ironman Lite: difficulty changes not applied.", 8)
+            spdlog.info("[IronmanLite] Unapplied difficulty changes discarded on leaving the page.")
+        end
+        Cron.After(0.05, Settings.resetDifficulty)
+    end)
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     addParamControls()
 
@@ -413,12 +414,6 @@ function Settings.init()
         Ledger.getPref("block_chase_saves", 1) == 1, true, function(on)
             Ledger.setPref("block_chase_saves", on and 1 or 0)
         end)
-    ns.addSwitch(NR, "Count Act 1 deaths",
-        "Runs start at the beginning of a new game instead of after Viktor's visit, so deaths before the relic count too. (Takes effect in a later test build.)",
-        Ledger.getPref("act1_deaths", 0) == 1, false, function(on)
-            Ledger.setPref("act1_deaths", on and 1 or 0)
-        end)
-
     -- Status display: the HUD indicator and the optional primed/stable messages.
     local SD = DISPLAY_PATH
     ns.addTab("/ironmanlitedisplay", "Ironman Lite: Display")

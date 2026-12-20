@@ -12,13 +12,14 @@ local D = {}
 --   rate: eddies per level step, in thousands
 --   cap (buying backups): 0 unrestricted, 1 one per level gained (carried over),
 --                         2 one per level (use or lose), 3 no buying
+--   act1: 0 deaths don't count, 1 deaths cost eddies, 2 deaths count
 --   storage/wanted/boss: 0 or 1                   success: 0 point of no return, 1 end credits
 --   ft (fast travel): 0 vanilla, 1 metro only, 2 none
 D.TIERS = {
-    { key = "choom",       name = "Choom",       lives = 5, cap = 0, rate = 3, storage = 1, wanted = 0, boss = 1, success = 0, ft = 0 },
-    { key = "edgerunner",  name = "Edgerunner",  lives = 3, cap = 1, rate = 5, storage = 1, wanted = 1, boss = 1, success = 0, ft = 1 },
-    { key = "fixer",       name = "Fixer",       lives = 1, cap = 2, rate = 8, storage = 1, wanted = 1, boss = 1, success = 1, ft = 2 },
-    { key = "cyberpsycho", name = "Cyberpsycho", lives = 1, cap = 3, rate = 8, storage = 0, wanted = 1, boss = 0, success = 1, ft = 2 },
+    { key = "choom",       name = "Choom",       lives = 5, cap = 0, rate = 3, storage = 1, wanted = 0, boss = 1, act1 = 0, success = 0, ft = 0 },
+    { key = "edgerunner",  name = "Edgerunner",  lives = 3, cap = 1, rate = 5, storage = 1, wanted = 1, boss = 1, act1 = 0, success = 0, ft = 1 },
+    { key = "fixer",       name = "Fixer",       lives = 1, cap = 2, rate = 8, storage = 1, wanted = 1, boss = 1, act1 = 1, success = 1, ft = 2 },
+    { key = "cyberpsycho", name = "Cyberpsycho", lives = 1, cap = 3, rate = 8, storage = 0, wanted = 1, boss = 0, act1 = 2, success = 1, ft = 2 },
 }
 D.CYBERPSYCHO = 4
 D.CUSTOM = 5
@@ -32,6 +33,7 @@ D.PARAMS = {
     { key = "storage",   label = "Storage upgrades",          harder = function(v) return 1 - v end },
     { key = "wanted",    label = "Police stars prime backup", harder = function(v) return v end },
     { key = "boss",      label = "Mandatory boss deaths exempt", harder = function(v) return 1 - v end },
+    { key = "act1",      label = "Act 1 deaths",              harder = function(v) return v end },
     { key = "success",   label = "Run counts as survived at",  harder = function(v) return v end },
     { key = "ft",        label = "Fast travel",               harder = function(v) return v end },
 }

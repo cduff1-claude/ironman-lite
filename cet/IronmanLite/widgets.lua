@@ -103,9 +103,27 @@ end
 -- List sliders
 ---------------------------------------------------------------------------------------------
 
+-- The slider draws its value on the moving handle, so long names run into the arrows at
+-- either end. Move the text off the handle and centre it on the slider instead (once per widget).
+local function centreText(o, c)
+    if o.centredCtrl == c then return end
+    o.centredCtrl = c
+    local ok, err = pcall(function()
+        local text = inkWidgetRef.Get(c.ValueText)
+        local holder = inkWidgetRef.Get(c.sliderWidget)
+        text:Reparent(holder, -1)
+        text:SetAnchor(inkEAnchor.Centered)
+        text:SetAnchorPoint(Vector2.new({ X = 0.5, Y = 0.5 }))
+        text:SetMargin(inkMargin.new({ left = 0.0, top = 0.0, right = 0.0, bottom = 0.0 }))
+        text:SetHorizontalAlignment(textHorizontalAlignment.Center)
+    end)
+    if not ok then logError("centring slider text", err) end
+end
+
 local function showName(o)
     local c = o.controller
     if not valid(c) then return end
+    centreText(o, c)
     pcall(function()
         local want = o.names[math.floor((c.newValue or o.currentValue or 1) + 0.5)] or ""
         if c.ValueText:GetText() ~= want then c.ValueText:SetText(want) end
