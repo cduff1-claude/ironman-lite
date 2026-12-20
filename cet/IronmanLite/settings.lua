@@ -22,8 +22,39 @@ local function inGame()
     return GameSession.IsLoaded()
 end
 
-local function infoRow(path, label, desc, index)
-    return ns.addButton(path, label, desc or "", "", 45, function() end, index)
+-- A plain text row: the settings list's own row widget with only its label showing, so it
+-- matches the other labels. Native Settings UI recreates it each time the page opens.
+local function textRow(path)
+    local row = { text = "", visible = true }
+    row.option = ns.addCustom(path, function(parent, option)
+        row.ctrl = nil
+        local ok, err = pcall(function()
+            local widget = ns.settingsMainController:SpawnFromLocal(parent, "settingsSelectorBool")
+            widget:SetName(StringToName(option.widgetName))
+            local ctrl = widget:GetController()
+            ctrl.LabelText:SetText(row.text)
+            ctrl:GetRootWidget():GetWidgetByPath(BuildWidgetPath({ "layout", "container" })):SetVisible(false)
+            ctrl.offStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnLeft")
+            ctrl.onStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnRight")
+            widget:SetVisible(row.visible)
+            row.widget, row.ctrl = widget, ctrl
+        end)
+        if not ok then spdlog.error("[IronmanLite] Text row: " .. tostring(err)) end
+    end)
+    return row
+end
+
+local function setRow(row, text, visible)
+    row.text = text or ""
+    row.visible = visible ~= false and text ~= nil
+    if row.ctrl then
+        pcall(function()
+            if IsDefined(row.ctrl) then
+                row.ctrl.LabelText:SetText(row.text)
+                row.widget:SetVisible(row.visible)
+            end
+        end)
+    end
 end
 
 local function ordinal(n)
@@ -34,7 +65,6 @@ end
 -- Current run
 ---------------------------------------------------------------------------------------------
 
-local runRows = {}
 local runSignature = nil
 local forfeitArmedAt = 0
 
@@ -82,27 +112,31 @@ local function runLines()
     return lines
 end
 
+local runText = {}          -- fixed text rows, filled by buildRunSection
+local forfeitButton = nil
+
 local function buildRunSection(force)
     local lines = runLines()
     local sig = {}
     for _, l in ipairs(lines) do sig[#sig + 1] = l[1] end
-    sig = table.concat(sig, "|") .. (forfeitArmedAt > 0 and "|F" or "")
+    local active = inGame() and Run.isActive()
+    sig = table.concat(sig, "|") .. (forfeitArmedAt > 0 and "|F" or "") .. (active and "|A" or "")
     if not force and sig == runSignature then return end
     runSignature = sig
 
-    for _, o in ipairs(runRows) do ns.removeOption(o) end
-    runRows = {}
-    for _, l in ipairs(lines) do runRows[#runRows + 1] = infoRow(RUN_PATH, l[1], l[2]) end
+    for i, row in ipairs(runText) do setRow(row, lines[i] and lines[i][1]) end
 
-    if inGame() and Run.isActive() then
+    if forfeitButton then ns.removeOption(forfeitButton) end
+    forfeitButton = nil
+    if active then
         local confirming = forfeitArmedAt > 0 and os.time() - forfeitArmedAt <= 5
-        runRows[#runRows + 1] = ns.addButton(RUN_PATH,
+        forfeitButton = ns.addButton(RUN_PATH,
             confirming and "Forfeit run: press again to confirm" or "Forfeit run",
             "Ends the hardcore run for every save of it and logs it as Forfeit. The save carries on as a standard run. Press twice within 5 seconds to confirm.",
             "Forfeit", 45, function()
                 if os.time() - forfeitArmedAt > 5 then
                     forfeitArmedAt = os.time()
-                    buildRunSection(true)
+                    Cron.After(0.05, function() buildRunSection(true) end)
                     return
                 end
                 forfeitArmedAt = 0
@@ -145,9 +179,23 @@ local selectorSig = nil
 local paramOptions = {}      -- key -> option
 local paramPos = {}          -- key -> current selector position (for the no-wrap check)
 local tailRows = {}
+local diffText = {}         -- the preview lines and the note
 local updating = false
 
 local function copy(v) local c = {} for k, x in pairs(v) do c[k] = x end return c end
+
+-- Settings callbacks run inside Native Settings UI, whose errors are easy to miss: record them
+-- in the ledger's debug table (written straight away, unlike the log file).
+local function guarded(name, fn)
+    return function(...)
+        local args = { ... }
+        local ok, err = xpcall(function() return fn(unpack(args)) end, debug.traceback)
+        if not ok then
+            Ledger.debug("Settings error in " .. name .. ": " .. tostring(err))
+            print("[IronmanLite] Settings error in " .. name .. ": " .. tostring(err))
+        end
+    end
+end
 
 local function sameValues(a, b)
     for _, p in ipairs(Difficulty.PARAMS) do
@@ -182,7 +230,7 @@ local function positionOf(ui, v)
     return (v > ui.values[1]) == (ui.values[#ui.values] > ui.values[1]) and #ui.values or 1
 end
 
-local buildTail, buildSelector
+local buildTail, buildSelector, draftLabel
 
 -- The custom entry in the selector: the one being edited, otherwise the applied one.
 local function customEntry()
@@ -225,6 +273,7 @@ end
 
 local function onTier(pos)
     if updating then return end
+    Ledger.debug("Settings: difficulty selector -> position " .. tostring(pos))
     local choice = tierChoices[pos]
     if not choice then return end
     draft.index = choice.index
@@ -243,10 +292,11 @@ local function onParam(ui, value)
     end
     draft.values[ui.key] = value
     draft.index = matchTier(draft.values)
+    Ledger.debug(("Settings: %s -> %s (now %s)"):format(ui.key, tostring(value), draftLabel()))
     showDraft()
 end
 
-local function draftLabel()
+draftLabel = function()
     if draft.index == Difficulty.CUSTOM then return customName(draft.values) end
     return Difficulty.tierName(draft.index)
 end
@@ -280,19 +330,18 @@ buildTail = function()
     for _, o in ipairs(tailRows) do ns.removeOption(o) end
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
-    add(infoRow(DIFF_PATH, "New difficulty: " .. draftLabel(),
-        "Custom settings are rated as the hardest tier they match or beat on every setting; '+' means harder than it in at least one, '-' easier than Choom in at least one."))
-    add(infoRow(DIFF_PATH, "New leaderboard difficulty: " .. leaderboardPreview(),
-        "What the leaderboard will show for this run."))
-    add(infoRow(DIFF_PATH, "The leaderboard shows the lowest difficulty used in a run.",
-        "Lowering difficulty lowers the run's leaderboard difficulty for good. Raising it later doesn't raise it again. Lives never change when difficulty changes; storage and prices follow the new difficulty."))
+    if diffText[1] then
+        setRow(diffText[1], "New difficulty: " .. draftLabel())
+        setRow(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview())
+        setRow(diffText[3], "The leaderboard shows the lowest difficulty used in a run.")
+    end
     if changed() then
         add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
             Cron.After(0.05, Settings.resetDifficulty)
         end))
         add(ns.addButton(DIFF_PATH, base.inRun and "Apply to this run" or "Apply to new runs",
             base.inRun and "Switches the loaded run to the new difficulty." or "New runs will start on this difficulty.",
-            "Apply", 45, function() Cron.After(0.05, apply) end))
+            "Apply", 45, function() Cron.After(0.05, guarded("apply", apply)) end))
     end
 end
 
@@ -326,7 +375,7 @@ buildSelector = function()
         (base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts. "
             or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard. ")
             .. "Change any setting below to make a custom difficulty; once applied it's kept here until you apply a standard one.",
-        names, current, current, onTier, 1)
+        names, current, current, guarded("selector", onTier), 1)
 end
 
 function Settings.resetDifficulty()
@@ -353,16 +402,16 @@ end
 local function addParamControls()
     for _, ui in ipairs(PARAM_UI) do
         if ui.switch then
-            paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, function(on)
+            paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, guarded(ui.key, function(on)
                 onParam(ui, on and 1 or 0)
-            end)
+            end))
         else
             local names = {}
             for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
             paramPos[ui.key] = 1
             local option
             option = ns.addSelectorString(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
-                names, 1, 1, function(pos)
+                names, 1, 1, guarded(ui.key, function(pos)
                     if updating then return end
                     local prev = paramPos[ui.key] or pos
                     if math.abs(pos - prev) > 1 then
@@ -374,7 +423,7 @@ local function addParamControls()
                     end
                     paramPos[ui.key] = pos
                     onParam(ui, ui.values[pos])
-                end)
+                end))
             paramOptions[ui.key] = option
         end
         lockable[paramOptions[ui.key]] = true
@@ -409,9 +458,11 @@ function Settings.init()
 
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
+    for i = 1, 5 do runText[i] = textRow(RUN_PATH) end
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     hookSpawns()
     addParamControls()
+    for i = 1, 3 do diffText[i] = textRow(DIFF_PATH) end
 
     local NR = "/ironmanlite/newrun"
     ns.addSubcategory(NR, "Run rules")
