@@ -110,6 +110,7 @@ end
 function Run.markLoaded()
     if Config.DEV then Ledger.debug("Session boundary (markLoaded)") end
     state.chaseLocked = false -- save locks don't survive a load
+    if Run.clearBossHit then Run.clearBossHit() end
     state.active = false
     state.deathHandled = false
     state.loadTime = os.time()
@@ -168,9 +169,32 @@ function Run.evaluate(showMessage)
     if showMessage then GameHUD.ShowMessage(state.statusText) end
 end
 
+-- The last mandatory boss to hit V, so a death can be put down to them. Deaths are signalled
+-- before the killer is known, so this is tracked from hits as they land.
+local lastBossHit = nil -- { record, at }
+
+local function recordOf(obj)
+    local ok, r = pcall(function() return TDBID.ToStringDEBUG(obj:GetRecordID()) end)
+    return ok and r or nil
+end
+
+function Run.noteHit(evt)
+    pcall(function()
+        local attacker = evt.attackData:GetInstigator()
+        if not attacker or not IsDefined(attacker) then return end
+        local r = recordOf(attacker)
+        if r and Config.MANDATORY_BOSSES[r] then lastBossHit = { record = r, at = os.time() } end
+    end)
+end
+
+function Run.clearBossHit() lastBossHit = nil end
+
 -- Records who killed V and the job being tracked, to build the list of mandatory boss fights
 -- (whose deaths will be exempt). Diagnostic only for now.
+local lastKillerNote = 0
 function Run.noteKiller(evt)
+    if os.time() - lastKillerNote < 3 then return end
+    lastKillerNote = os.time()
     local ok, err = pcall(function()
         local killer = evt and evt.instigator
         local record, rarity, name = "none", "?", "?"
@@ -209,6 +233,17 @@ function Run.onDeath(source)
     if elapsed < Config.DEATH_GRACE_SECONDS then
         log(("Death %ds after load: within grace period, not counted."):format(elapsed))
         GameHUD.ShowWarning("Relic: Engram still syncing. No backup used.", 8)
+        return
+    end
+
+    -- Mandatory boss fights don't use a backup (unless the difficulty says they count).
+    if lastBossHit and os.time() - lastBossHit.at <= Config.BOSS_HIT_WINDOW and currentValues().boss == 1 then
+        local who = Config.MANDATORY_BOSSES[lastBossHit.record]
+        lastBossHit = nil
+        Run.disarm()
+        Ledger.addEvent(state.runId, "boss_exempt", playerLevel())
+        log("Death to a mandatory boss (" .. who .. "): not counted.")
+        GameHUD.ShowWarning("Relic: Engram held through the fight. No backup used.", 10)
         return
     end
 

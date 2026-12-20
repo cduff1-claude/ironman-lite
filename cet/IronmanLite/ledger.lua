@@ -50,6 +50,7 @@ local KINDS = {
     forgiven_crash = true, forgiven_hang = true, forgiven_allowance = true,
     difficulty = true, -- level field holds the new difficulty rank
     bought_backup = true, bought_storage = true, paid_act1 = true,
+    boss_exempt = true, -- a death to a mandatory boss that didn't use a backup
 }
 
 local function exec(sql)

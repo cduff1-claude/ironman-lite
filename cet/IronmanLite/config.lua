@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.7.2-stage4",
+    VERSION = "0.7.3-stage4",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -15,6 +15,14 @@ return {
     -- Dogtown start (Phantom Liberty skip): backup prices count this many extra levels, since
     -- the run starts higher than a typical early Act 2. Placeholder, to be tuned.
     DOGTOWN_LEVEL_OFFSET = 5,
+
+    -- Mandatory boss fights: deaths to these don't use a backup while "Mandatory bosses" is set
+    -- to "Deaths don't count". Keyed by the boss's character record (quest-specific records, so
+    -- the same person met elsewhere isn't covered). Value: the job, for reference.
+    MANDATORY_BOSSES = {
+        ["Character.q110_animals_boss"] = "q110_voodoo (I Walk the Line): Matilda",
+    },
+    BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to count as theirs
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and
     -- nothing primes the backup during this time, so leaving again straight away is free.

@@ -50,6 +50,9 @@ registerForEvent("onInit", function()
 
     -- Two death signals; Run.onDeath counts only one per life.
     GameSession.OnDeath(function() Run.onDeath("GameSession") end)
+    Observe("ScriptedPuppet", "OnHit", function(this, evt)
+        if this:IsPlayer() then Run.noteHit(evt) end
+    end)
     Observe("PlayerPuppet", "OnDeath", function(_, evt)
         Run.noteKiller(evt)
         Run.onDeath("PlayerPuppet.OnDeath")
