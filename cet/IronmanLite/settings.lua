@@ -432,22 +432,28 @@ function Settings.init()
         end, nil, 2)
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
+    local offsetX, offsetY
     Widgets.listSlider(SD, "Indicator position",
-        "Where the indicator sits. Above phone: bottom left. Right of stamina bar: clear of the call panel. Fine-tune it with the offsets below.",
+        "Where the indicator sits. Above phone: bottom left. Right of stamina bar: clear of the call panel. Each position keeps its own offsets.",
         posNames, Ledger.getPref("hud_position", 1), function(index)
+            -- Pin both offsets to the old position before switching, then show the new one's.
+            Hud.setOffset("x", Hud.offset("x"))
+            Hud.setOffset("y", Hud.offset("y"))
             Ledger.setPref("hud_position", index)
+            if offsetX then ns.setOption(offsetX, Hud.offset("x", index)) end
+            if offsetY then ns.setOption(offsetY, Hud.offset("y", index)) end
             Hud.relayout()
         end, nil, 1)
-    ns.addRangeInt(SD, "Indicator horizontal offset",
-        "Moves the indicator left (negative) or right (positive).",
-        -400, 400, 5, Ledger.getPref("hud_nudge_x", 0), 0, function(v)
-            Ledger.setPref("hud_nudge_x", v)
+    offsetX = ns.addRangeInt(SD, "Indicator horizontal offset",
+        "Moves the indicator left (negative) or right (positive). Kept separately for each position.",
+        -400, 400, 5, Hud.offset("x"), 0, function(v)
+            Hud.setOffset("x", v)
             Hud.relayout()
         end)
-    ns.addRangeInt(SD, "Indicator vertical offset",
-        "Moves the indicator away from its anchor edge (positive) or towards it (negative).",
-        -400, 400, 5, Ledger.getPref("hud_nudge_y", 0), 0, function(v)
-            Ledger.setPref("hud_nudge_y", v)
+    offsetY = ns.addRangeInt(SD, "Indicator vertical offset",
+        "Moves the indicator away from its anchor edge (positive) or towards it (negative). Kept separately for each position.",
+        -400, 400, 5, Hud.offset("y"), 0, function(v)
+            Hud.setOffset("y", v)
             Hud.relayout()
         end)
     ns.addSwitch(SD, "Hide indicator while a call rings",

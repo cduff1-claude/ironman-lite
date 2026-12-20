@@ -63,11 +63,24 @@ end
 
 local function pref(key, default) return Ledger.getPref(key, default) end
 
+-- Offsets are kept per position. Older builds had one pair for all positions: that pair now
+-- belongs to whichever position was selected.
+function Hud.offset(axis, index)
+    index = index or pref("hud_position", 1)
+    local legacyDefault = index == pref("hud_position", 1) and pref("hud_nudge_" .. axis, 0) or 0
+    return pref(("hud_nudge_%s_%d"):format(axis, index), legacyDefault)
+end
+
+function Hud.setOffset(axis, value, index)
+    index = index or pref("hud_position", 1)
+    Ledger.setPref(("hud_nudge_%s_%d"):format(axis, index), value)
+end
+
 local function applyLayout()
     if not widget then return end
     local pos = POSITIONS[pref("hud_position", 1)] or POSITIONS[1]
-    local x = pos.x + pref("hud_nudge_x", 0)
-    local y = pos.y + pref("hud_nudge_y", 0)
+    local x = pos.x + Hud.offset("x")
+    local y = pos.y + Hud.offset("y")
     if raised and pref("hud_follow_bars", 1) == 1 then y = y - pos.raise end
     if onCall then y = y + (pos.callDrop or 0) end
     pcall(function()
