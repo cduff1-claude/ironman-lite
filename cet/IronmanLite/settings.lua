@@ -57,6 +57,47 @@ local function setRow(row, text, visible)
     end
 end
 
+-- Ordered choice: a Native Settings slider used as an index into a list of names. The slider's
+-- number is replaced by the name, and its arrows (if the widget has them) step through the list.
+local listOptions = {}
+local function listText(o)
+    if not o or not o.controller or not o.names then return end
+    pcall(function()
+        local c = o.controller
+        local i = math.floor((c.newValue or o.currentValue or 1) + 0.5)
+        c.ValueText:SetText(o.names[i] or "")
+        if c.LeftArrow then inkWidgetRef.SetVisible(c.LeftArrow, true) end
+        if c.RightArrow then inkWidgetRef.SetVisible(c.RightArrow, true) end
+    end)
+end
+
+local function listSlider(path, label, desc, names, pos, callback, index)
+    local o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, pos, function(v)
+        callback(math.floor(v + 0.5))
+    end, index)
+    o.names = names
+    listOptions[o] = true
+    listText(o)
+    return o
+end
+
+local function setList(o, pos)
+    ns.setOption(o, pos)
+    listText(o)
+end
+
+local listHooked = false
+local function hookLists()
+    if listHooked then return end
+    listHooked = true
+    -- After Native Settings UI writes the number, put the name back.
+    ObserveAfter("SettingsSelectorControllerInt", "Refresh", function(this)
+        for o in pairs(listOptions) do
+            if o.controller and ns.isSameInstance(o.controller, this) then listText(o) return end
+        end
+    end)
+end
+
 local function ordinal(n)
     return ({ "1st", "2nd", "3rd" })[n] or (n .. "th")
 end
@@ -155,15 +196,15 @@ end
 local function range(a, b, step) local t = {} for v = a, b, step do t[#t + 1] = v end return t end
 local PARAM_UI = {
     { key = "lives", label = "Starting backups", desc = "Backups at the start of a run, and the base storage. Lives already held never change when difficulty changes.",
-      slider = { 1, 10 } },
+      values = range(10, 1, -1) },
     { key = "rate", label = "Backup price per level", desc = "In thousands of eddies, multiplied by 1 + levels gained since the run started.",
-      slider = { 1, 20 } },
+      values = range(1, 20, 1), fmt = function(v) return v .. "k" end },
     { key = "cap", label = "Purchase limit", desc = "How many backups can be bought as V levels up. Carried over: one for every level gained since the run started, saved up if unused. Use or lose: one per level, lost if not bought before the next level.",
-      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1 per level, carried over", "1 per level, use or lose" })[v + 1] end },
+      values = { 0, 1, 2 }, fmt = function(v) return ({ "None", "1/level, carried over", "1/level, use or lose" })[v + 1] end },
     { key = "buy", label = "Allow buying backups", desc = "Off: no backups can be bought at all.", switch = true, invert = true },
     { key = "storage", label = "Allow storage upgrades", desc = "Off: storage stays at the starting amount.", switch = true, invert = true },
     { key = "allowance", label = "Untracked-play allowance", desc = "Times per run that play without the plugin (or the mod) is forgiven.",
-      slider = { 0, 5 } },
+      values = range(5, 0, -1) },
     { key = "wanted", label = "Police stars prime the backup", desc = "On: leaving during a police chase costs a backup.", switch = true },
     { key = "boss", label = "Mandatory boss deaths exempt", desc = "On: dying to a story boss doesn't use a backup. Off only on Cyberpsycho.", switch = true, invert = true },
     { key = "success", label = "Run must reach the end credits", desc = "Off: the run counts as survived at the point of no return.", switch = true },
@@ -259,12 +300,8 @@ local function showDraft()
         local v = draft.values[ui.key] or 0
         if ui.switch then
             ns.setOption(o, v == 1)
-        elseif ui.slider then
-            ns.setOption(o, math.max(ui.slider[1], math.min(ui.slider[2], v)))
         else
-            local pos = positionOf(ui, v)
-            paramPos[ui.key] = pos
-            ns.setOption(o, pos)
+            setList(o, positionOf(ui, v))
         end
     end
     updating = false
@@ -373,11 +410,12 @@ buildSelector = function()
     selectorSig = sig
     tierChoices = entries
     if tierOption then ns.removeOption(tierOption) end
-    tierOption = ns.addSelectorString(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
+    if tierOption then listOptions[tierOption] = nil end
+    tierOption = listSlider(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
         (base.inRun and "Cycle through to preview a change below, then Apply. Cyberpsycho can only be chosen when a run starts. "
             or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard. ")
             .. "Change any setting below to make a custom difficulty; once applied it's kept here until you apply a standard one.",
-        names, current, current, guarded("selector", onTier), 1)
+        names, current, guarded("selector", onTier), 1)
 end
 
 function Settings.resetDifficulty()
@@ -395,6 +433,7 @@ local function hookSpawns()
         if type(inner) == "function" then
             ns[name] = function(this, option, idx)
                 inner(this, option, idx)
+                if listOptions[option] then listText(option) end
                 if lockable[option] then applyLock(option) end
             end
         end
@@ -407,16 +446,11 @@ local function addParamControls()
             paramOptions[ui.key] = ns.addSwitch(DIFF_PATH, ui.label, ui.desc, false, false, guarded(ui.key, function(on)
                 onParam(ui, on and 1 or 0)
             end))
-        elseif ui.slider then
-            paramOptions[ui.key] = ns.addRangeInt(DIFF_PATH, ui.label, ui.desc, ui.slider[1], ui.slider[2], 1,
-                ui.slider[1], ui.slider[1], guarded(ui.key, function(v)
-                    onParam(ui, math.floor(v + 0.5))
-                end))
         else
             local names = {}
             for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
-            paramOptions[ui.key] = ns.addSelectorString(DIFF_PATH, ui.label, ui.desc .. " Listed from easiest to hardest.",
-                names, 1, 1, guarded(ui.key, function(pos)
+            paramOptions[ui.key] = listSlider(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
+                names, 1, guarded(ui.key, function(pos)
                     onParam(ui, ui.values[pos])
                 end))
         end
@@ -455,6 +489,7 @@ function Settings.init()
     for i = 1, 5 do runText[i] = textRow(RUN_PATH) end
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     hookSpawns()
+    hookLists()
     addParamControls()
     for i = 1, 3 do diffText[i] = textRow(DIFF_PATH) end
 
@@ -479,16 +514,16 @@ function Settings.init()
         Ledger.getPref("show_hud", 1) == 1, true, function(on)
             Ledger.setPref("show_hud", on and 1 or 0)
         end)
-    ns.addSelectorString(SD, "Indicator visibility",
+    listSlider(SD, "Indicator visibility",
         "In combat or weapon drawn: shows while in combat, primed or holding a weapon, and for a few seconds after loading; hides 3 seconds after. Kinder to OLED screens.",
-        { "Always", "In combat or weapon drawn" }, Ledger.getPref("hud_visibility", 2), 2, function(i)
+        { "Always", "Combat or weapon drawn" }, Ledger.getPref("hud_visibility", 2), function(i)
             Ledger.setPref("hud_visibility", i)
         end)
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
-    ns.addSelectorString(SD, "Indicator position",
+    listSlider(SD, "Indicator position",
         "Where the indicator sits. Above phone: bottom left. Right of stamina bar: clear of the call panel. Fine-tune it with the offsets below.",
-        posNames, Ledger.getPref("hud_position", 1), 1, function(index)
+        posNames, Ledger.getPref("hud_position", 1), function(index)
             Ledger.setPref("hud_position", index)
             Hud.relayout()
         end)
