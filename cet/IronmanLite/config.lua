@@ -18,10 +18,8 @@ return {
 
     -- Story bosses: deaths to these don't use a backup while "Story bosses" is set to "Deaths
     -- don't count". Keyed by the boss's character record (from the game's own boss records).
-    -- Value: where they're fought, for reference.
+    -- Value: where they're fought, for reference. Royce is left out by design (not boss-like).
     STORY_BOSSES = {
-        ["Character.q003_royce_boss"] = "Royce (The Pickup, Act 1)",
-        ["Character.main_boss_royce"] = "Royce",
         ["Character.q110_animals_boss"] = "Sasquatch (I Walk the Line)",
         ["Character.main_boss_oda"] = "Oda (Play It Safe)",
         ["Character.q112_smasher"] = "Adam Smasher",
