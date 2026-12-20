@@ -8,6 +8,7 @@ local Native = require("native")
 local Run = require("run")
 local Settings = require("settings")
 local Viktor = require("viktor")
+local FastTravel = require("fasttravel")
 local Hud = require("hud")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
@@ -43,6 +44,7 @@ registerForEvent("onInit", function()
     GameSession.OnEnd(function()
         Run.onLeaveSession("session ended")
         Run.markLoaded()
+        FastTravel.reset()
         Settings.refresh()
     end)
 
@@ -58,6 +60,7 @@ registerForEvent("onInit", function()
 
     Settings.init()
     Viktor.init()
+    FastTravel.init()
 
     if GameSession.IsLoaded() then
         scheduleEvaluate()
@@ -71,6 +74,7 @@ registerForEvent("onUpdate", function(delta)
     Hud.update(delta, Run.hudState)
     if Settings then Settings.tick(delta) end
     Viktor.tick(delta)
+    FastTravel.tick(delta)
 end)
 
 registerForEvent("onShutdown", function()

@@ -844,6 +844,12 @@ function Run.hudState()
     return { visible = true, text = text, mode = mode, barsHidden = barsHidden, engaged = engaged }
 end
 
+-- Fast travel rule for the loaded run: 0 allowed, 1 metro only, 2 disabled (no run: allowed).
+function Run.fastTravelMode()
+    if not state.active then return 0 end
+    return currentValues().ft or 0
+end
+
 function Run.isActive()
     return state.active
 end
