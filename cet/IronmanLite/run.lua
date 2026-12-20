@@ -162,18 +162,10 @@ function Run.evaluate(showMessage)
     end
 
     state.active = true
-    local we = Ledger.getWantedExit(state.runId)
-    if we then
-        state.pendingWanted = { stars = we.stars, difficulty = we.difficulty, bought = we.bought, level = we.level,
-            deadline = math.max(state.loadTime + Config.DEATH_GRACE_SECONDS, os.time() + 3) }
-        log(("Checking the loaded save against a police chase left with %d star(s)."):format(we.stars))
-    else
-        state.pendingWanted = nil
-    end
+    Ledger.clearWantedExit(state.runId) -- leftover from older test builds
     state.statusText = livesLine()
     log(("Run %d active. %s"):format(state.runId, state.statusText))
-    -- With a police chase still to settle, the count is shown once it's settled instead.
-    if showMessage and not state.pendingWanted then GameHUD.ShowMessage(state.statusText) end
+    if showMessage then GameHUD.ShowMessage(state.statusText) end
 end
 
 function Run.onDeath(source)
@@ -349,36 +341,6 @@ function Run.pollArming(delta)
     end
     state.checkFailures = 0
 
-    -- Settle a wanted exit: the loaded save must have at least as many stars as when V left.
-    if state.pendingWanted and state.active then
-        local level = wantedLevel(player)
-        local pw = state.pendingWanted
-        if level == nil then
-            log("Wanted exit: level unreadable, settled without a death.")
-            Ledger.clearWantedExit(state.runId)
-            state.pendingWanted = nil
-            GameHUD.ShowMessage(livesLine())
-        elseif level >= pw.stars then
-            log(("Wanted exit settled: chase resumed with %d star(s) (left with %d)."):format(level, pw.stars))
-            Ledger.clearWantedExit(state.runId)
-            state.pendingWanted = nil
-            GameHUD.ShowMessage(livesLine())
-        elseif os.time() >= pw.deadline then
-            Ledger.clearWantedExit(state.runId)
-            state.pendingWanted = nil
-            local flatlined, livesAfter = Run.recordDeath(state.runId, pw.difficulty, pw.bought, pw.level,
-                ("left a police chase with %d star(s), loaded a save with %d"):format(pw.stars, level))
-            if flatlined then
-                state.active = false
-                state.statusText = "Hardcore run over (flatlined). Playing on as a standard run."
-                GameHUD.ShowWarning("Relic: NCPD severed the primed engram. FLATLINED. Hardcore run over.", 12)
-                Run.disarm(false)
-                return
-            end
-            GameHUD.ShowWarning(("Relic: NCPD severed the primed engram. Backup used. %d remaining."):format(livesAfter), 10)
-        end
-    end
-
     -- Keep the primed state's timestamp fresh, so a stale one can be recognised later.
     if state.armed then
         state.armRefreshTimer = state.armRefreshTimer + elapsed
@@ -483,21 +445,20 @@ function Run.isArmed()
     return state.armed
 end
 
+function Run.lossMessage(chase, flatlined, livesAfter)
+    local cause = chase and "NCPD severed the primed engram." or "Connection to primed engram lost."
+    if flatlined then return "Relic: " .. cause .. " FLATLINED. Hardcore run over." end
+    return ("Relic: %s Backup used. %d remaining."):format(cause, livesAfter)
+end
+
 -- The session is ending (loading a save, quitting to menu) or the game is closing.
 function Run.onLeaveSession(reason)
-    if state.active and state.armed and not state.deathHandled
-        and state.wantedNow and not state.inCombatNow and (state.wantedStars or 0) > 0 then
-        -- Primed only by police stars: settled by the stars on the next save of this run that loads.
+    if state.active and state.armed and not state.deathHandled then
         state.deathHandled = true
-        Ledger.setWantedExit(state.runId, state.wantedStars, getFact(Config.FACT.diff), getFact(Config.FACT.bought), playerLevel())
-        log(("Left a police chase with %d star(s) (%s): settled at the next load of this run."):format(state.wantedStars, reason))
-    elseif state.active and state.armed and not state.deathHandled then
-        state.deathHandled = true
+        local chase = state.wantedNow and not state.inCombatNow
         local flatlined, livesAfter = Run.recordDeath(state.runId, getFact(Config.FACT.diff), getFact(Config.FACT.bought),
-            playerLevel(), "left session while armed: " .. reason)
-        pendingMessages[state.runId] = flatlined
-            and "Relic: Connection to primed engram lost. FLATLINED. Hardcore run over."
-            or ("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter)
+            playerLevel(), (chase and "left a police chase: " or "left session while armed: ") .. reason)
+        pendingMessages[state.runId] = Run.lossMessage(chase, flatlined, livesAfter)
     end
     Run.disarm()
 end
@@ -533,13 +494,6 @@ function Run.resolveLeftoverArm()
         return
     end
 
-    -- Primed only by police stars: same as leaving the chase normally.
-    if (row.combat or 1) == 0 and (row.stars or 0) > 0 then
-        Ledger.setWantedExit(row.run_id, row.stars, row.difficulty, row.bought, row.level)
-        log(("Game closed during a police chase (%d star(s)): settled at the next load of this run."):format(row.stars))
-        return
-    end
-
     -- Without the native plugin (exit == nil) a crash can't be told from a killed process,
     -- so a small allowance applies. With it, an unclassified exit means the process was
     -- killed while responsive, which counts.
@@ -553,10 +507,10 @@ function Run.resolveLeftoverArm()
         end
     end
 
-    local flatlined, livesAfter = Run.recordDeath(row.run_id, row.difficulty, row.bought, row.level, "game closed while armed (" .. tostring(exit) .. ")")
-    pendingMessages[row.run_id] = flatlined
-        and "Relic: Connection to primed engram lost. FLATLINED. Hardcore run over."
-        or ("Relic: Connection to primed engram lost. Backup used. %d remaining."):format(livesAfter)
+    local chase = (row.combat or 1) == 0 and (row.stars or 0) > 0
+    local flatlined, livesAfter = Run.recordDeath(row.run_id, row.difficulty, row.bought, row.level,
+        (chase and "game closed during a police chase (" or "game closed while armed (") .. tostring(exit) .. ")")
+    pendingMessages[row.run_id] = Run.lossMessage(chase, flatlined, livesAfter)
 end
 
 -- Difficulty values for starting or switching to a tier (custom comes from the settings).
