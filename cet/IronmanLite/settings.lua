@@ -16,7 +16,7 @@ local Settings = {}
 
 local ns = nil
 local RUN_PATH = "/ironmanlite/run"
-local DIFF_PATH = "/ironmanlite/difficulty"
+local DIFF_PATH = "/ironmanlitediff/difficulty"
 
 local function inGame()
     return GameSession.IsLoaded()
@@ -566,6 +566,7 @@ function Settings.init()
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
     for i = 1, 5 do runText[i] = textRow(RUN_PATH) end
+    ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty")
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     hookSpawns()
     hookLists()
@@ -586,7 +587,8 @@ function Settings.init()
         end)
 
     -- Status display: the HUD indicator and the optional primed/stable messages.
-    local SD = "/ironmanlite/status"
+    local SD = "/ironmanlitedisplay/status"
+    ns.addTab("/ironmanlitedisplay", "Ironman Lite: Display")
     ns.addSubcategory(SD, "Status display")
     ns.addSwitch(SD, "Show backup indicator",
         "Shows engram backups on the HUD (for example 2 / 3): red while the backup is primed, blue otherwise.",
