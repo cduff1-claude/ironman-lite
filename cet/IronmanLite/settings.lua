@@ -127,7 +127,7 @@ end
 
 ---------------------------------------------------------------------------------------------
 -- Difficulty: tier selector, the parameters it implies (editable, making it Custom), a
--- preview of the result, and Cancel / Apply.
+-- preview of the leaderboard result, and Apply.
 ---------------------------------------------------------------------------------------------
 
 -- Each parameter's choices run from easiest (left) to hardest (right).
@@ -270,6 +270,13 @@ local function apply()
     Settings.resetDifficulty()
 end
 
+-- Apply needs a second press when it would lower the run's leaderboard difficulty for good.
+local applyArmedAt = 0
+
+local function lowersLeaderboard()
+    return base.inRun and Difficulty.rankFor(draft.index, draft.values) < Run.lowestRank()
+end
+
 buildTail = function()
     for _, o in ipairs(tailRows) do ns.removeOption(o) end
     tailRows = {}
@@ -278,14 +285,31 @@ buildTail = function()
     add(ns.addButton(DIFF_PATH, "New leaderboard difficulty",
         "What the leaderboard will show for this run. The leaderboard shows the lowest difficulty used in a run: lowering difficulty lowers it for good, and raising it later doesn't raise it again. Backups held never change when difficulty changes; storage and prices follow the new difficulty.",
         leaderboardPreview(), 45, function() end))
-    if changed() then
-        add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
-            Cron.After(0.05, Settings.resetDifficulty)
-        end))
-        add(ns.addButton(DIFF_PATH, base.inRun and "Apply to this run" or "Apply to new runs",
-            base.inRun and "Switches the loaded run to the new difficulty." or "New runs will start on this difficulty.",
-            "Apply", 45, function() Cron.After(0.05, guarded("apply", apply)) end))
+    if not changed() then
+        applyArmedAt = 0
+        return
     end
+    local confirming = applyArmedAt > 0 and os.time() - applyArmedAt <= 5
+    local label
+    if not base.inRun then
+        label = "Apply to new runs"
+    elseif confirming then
+        label = "Lowers leaderboard difficulty for good: press again"
+    else
+        label = "Apply to this run"
+    end
+    add(ns.addButton(DIFF_PATH, label,
+        base.inRun and "Switches the loaded run to this difficulty. If that lowers the leaderboard difficulty, press twice within 5 seconds to confirm. The Defaults button discards unapplied changes."
+            or "New runs will start on this difficulty. The Defaults button discards unapplied changes.",
+        "Apply", 45, function()
+            if lowersLeaderboard() and not (applyArmedAt > 0 and os.time() - applyArmedAt <= 5) then
+                applyArmedAt = os.time()
+                Cron.After(0.05, buildTail)
+                return
+            end
+            applyArmedAt = 0
+            Cron.After(0.05, guarded("apply", apply))
+        end))
 end
 
 -- Selector entries in order of difficulty: the tiers, plus a custom entry (when there is one)
@@ -358,6 +382,10 @@ function Settings.tick(delta)
     if tickTimer < 2 then return end
     tickTimer = 0
     if forfeitArmedAt > 0 and os.time() - forfeitArmedAt > 5 then forfeitArmedAt = 0 end
+    if applyArmedAt > 0 and os.time() - applyArmedAt > 5 then
+        applyArmedAt = 0
+        pcall(buildTail)
+    end
     pcall(buildRunSection, false)
 end
 
