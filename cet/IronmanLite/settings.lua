@@ -1,13 +1,17 @@
--- Ironman Lite: settings page (Native Settings UI, in the game's settings menu)
+-- Ironman Lite: settings pages, in the "Mods" menu (Native Settings UI)
 --
--- Native Settings UI has no text labels, so information is shown as the labels of rows
--- (buttons with no button text). Those rows are rebuilt whenever what they show changes.
+-- Three tabs, so each gets its own page (and its own entry with the Side Menu Add-on):
+--   Ironman Lite             Current run, run rules, test build
+--   Ironman Lite: Difficulty the difficulty editor
+--   Ironman Lite: Display    the HUD indicator and messages
+-- Text rows and list sliders come from widgets.lua.
 
 local Config = require("config")
 local Ledger = require("ledger")
 local Hud = require("hud")
 local Run = require("run")
 local Difficulty = require("difficulty")
+local Widgets = require("widgets")
 local GameHUD = require("lib/GameHUD")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
@@ -15,170 +19,24 @@ local Cron = require("lib/Cron")
 local Settings = {}
 
 local ns = nil
+local TABS = { "ironmanlite", "ironmanlitediff", "ironmanlitedisplay" }
 local RUN_PATH = "/ironmanlite/run"
+local RULES_PATH = "/ironmanlite/newrun"
+local TEST_PATH = "/ironmanlite/test"
 local DIFF_PATH = "/ironmanlitediff/difficulty"
+local DISPLAY_PATH = "/ironmanlitedisplay/status"
+
+local guarded = Widgets.guarded
 
 local function inGame()
     return GameSession.IsLoaded()
 end
 
--- A plain text row: the settings list's own row widget with only its label showing, so it
--- matches the other labels. Native Settings UI recreates it each time the page opens.
--- The settings screen's controller, needed to spawn rows. Captured from the game directly.
-local mainController = nil
-
--- Fallback: find the settings screen's controller by walking up from the options list.
-local function findMainController(widget)
-    local w = widget
-    for _ = 1, 15 do
-        if not w then return nil end
-        local ok, c = pcall(function() return w:GetController() end)
-        if ok and c and c:IsA("SettingsMainGameController") then return c end
-        local okp, parent = pcall(function() return w:GetParentWidget() end)
-        w = okp and parent or nil
-    end
-end
-
-local loggedOnce = {}
-local function debugOnce(key, msg)
-    if loggedOnce[key] then return end
-    loggedOnce[key] = true
-    Ledger.debug(msg)
-end
-
-local function textRow(path)
-    local row = { text = "", visible = true }
-    row.option = ns.addCustom(path, function(parent, option)
-        row.ctrl = nil
-        local ok, err = pcall(function()
-            local owner = mainController or findMainController(parent)
-            debugOnce("owner", "Settings text rows: controller " .. (mainController and "captured" or (owner and "found by walking up" or "NOT found")))
-            local widget = owner:SpawnFromLocal(parent, "settingsSelectorBool")
-            widget:SetName(StringToName(option.widgetName))
-            local ctrl = widget:GetController()
-            ctrl.LabelText:SetText(row.text)
-            ctrl:GetRootWidget():GetWidgetByPath(BuildWidgetPath({ "layout", "container" })):SetVisible(false)
-            ctrl.offStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnLeft")
-            ctrl.onStateBody:UnregisterFromCallback("OnRelease", ctrl, "OnRight")
-            widget:SetVisible(row.visible)
-            row.widget, row.ctrl = widget, ctrl
-        end)
-        if not ok then spdlog.error("[IronmanLite] Text row: " .. tostring(err)) end
-    end)
-    return row
-end
-
-local function setRow(row, text, visible)
-    row.text = text or ""
-    row.visible = visible ~= false and text ~= nil
-    if row.ctrl then
-        pcall(function()
-            if IsDefined(row.ctrl) then
-                row.ctrl.LabelText:SetText(row.text)
-                row.widget:SetVisible(row.visible)
-            end
-        end)
-    end
-end
-
--- Ordered choice: a Native Settings slider used as an index into a list of names. The slider's
--- number is replaced by the name, and its arrows (if the widget has them) step through the list.
-local listOptions = {}
-local function listText(o)
-    if not o or not o.controller or not o.names then return end
-    pcall(function()
-        local c = o.controller
-        local i = math.floor((c.newValue or o.currentValue or 1) + 0.5)
-        c.ValueText:SetText(o.names[i] or "")
-        if c.LeftArrow then inkWidgetRef.SetVisible(c.LeftArrow, true) end
-        if c.RightArrow then inkWidgetRef.SetVisible(c.RightArrow, true) end
-    end)
-end
-
-local setList
-local function listSlider(path, label, desc, names, pos, callback, index)
-    local o
-    o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, pos, function(v)
-        local p = math.floor(v + 0.5)
-        -- Moving a slider from code can produce a late event carrying its old value: undo it.
-        if o and o.staleUntil and os.clock() < o.staleUntil and p == o.stalePos then
-            local want = o.wantPos
-            o.staleUntil = nil
-            Cron.After(0.05, function() setList(o, want) end)
-            return
-        end
-        callback(p)
-    end, index)
-    o.names = names
-    listOptions[o] = true
-    listText(o)
-    return o
-end
-
-setList = function(o, pos)
-    if o.currentValue ~= pos then
-        o.stalePos, o.wantPos, o.staleUntil = o.currentValue, pos, os.clock() + 0.5
-    end
-    o.currentValue = pos
-    local c = o.controller
-    if c then
-        pcall(function()
-            if IsDefined(c) then
-                c.newValue = pos
-                local slider = c.sliderWidget:GetControllerByType("inkSliderController")
-                slider:Setup(o.min, o.max, pos, o.step)
-            end
-        end)
-    end
-    listText(o)
-end
-
--- Redscript Configuration Framework's bridge copies every Native Settings UI tab into its
--- "Configure Mods" menu, where our live rows can't work. Hide our tabs while it collects them.
-local OUR_TABS = { "ironmanlite", "ironmanlitediff", "ironmanlitedisplay" }
-local hiddenTabs = nil
-local function hideFromRcf()
-    local cls = "RedscriptConfigFramework.DVRCF_CetCollector"
-    pcall(Observe, cls, "EmitCollect", function()
-        if hiddenTabs or not ns or type(ns.data) ~= "table" then return end
-        hiddenTabs = {}
-        for _, id in ipairs(OUR_TABS) do
-            hiddenTabs[id] = ns.data[id]
-            ns.data[id] = nil
-        end
-    end)
-    pcall(ObserveAfter, cls, "EmitCollect", function()
-        if not hiddenTabs then return end
-        for id, tab in pairs(hiddenTabs) do ns.data[id] = tab end
-        hiddenTabs = nil
-    end)
-end
-
-local listHooked = false
-local function hookLists()
-    if listHooked then return end
-    listHooked = true
-    -- The settings screen's controller (Observe can only be registered during onInit).
-    Observe("SettingsMainGameController", "OnInitialize", function(this)
-        mainController = this
-        debugOnce("init", "Settings: controller captured at OnInitialize")
-    end)
-    Observe("SettingsMainGameController", "PopulateCategorySettingsOptions", function(this)
-        mainController = this
-        debugOnce("populate", "Settings: controller captured at PopulateCategorySettingsOptions")
-    end)
-    Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
-    -- After Native Settings UI writes the number, put the name back.
-    ObserveAfter("SettingsSelectorControllerInt", "Refresh", function(this)
-        for o in pairs(listOptions) do
-            if o.controller and ns.isSameInstance(o.controller, this) then listText(o) return end
-        end
-    end)
-end
-
 local function ordinal(n)
     return ({ "1st", "2nd", "3rd" })[n] or (n .. "th")
 end
+
+local function copy(v) local c = {} for k, x in pairs(v) do c[k] = x end return c end
 
 ---------------------------------------------------------------------------------------------
 -- Current run
@@ -243,7 +101,7 @@ local function buildRunSection(force)
     if not force and sig == runSignature then return end
     runSignature = sig
 
-    for i, row in ipairs(runText) do setRow(row, lines[i] and lines[i][1]) end
+    for i, row in ipairs(runText) do Widgets.setText(row, lines[i] and lines[i][1]) end
 
     if forfeitButton then ns.removeOption(forfeitButton) end
     forfeitButton = nil
@@ -296,25 +154,9 @@ local tierOption = nil
 local tierChoices = {}       -- selector position -> { index = difficulty index, values = ... }
 local selectorSig = nil
 local paramOptions = {}      -- key -> option
-local paramPos = {}          -- key -> current selector position (for the no-wrap check)
 local tailRows = {}
 local diffText = {}         -- the preview lines and the note
 local updating = false
-
-local function copy(v) local c = {} for k, x in pairs(v) do c[k] = x end return c end
-
--- Settings callbacks run inside Native Settings UI, whose errors are easy to miss: record them
--- in the ledger's debug table (written straight away, unlike the log file).
-local function guarded(name, fn)
-    return function(...)
-        local args = { ... }
-        local ok, err = xpcall(function() return fn(unpack(args)) end, function(e) return tostring(e) end)
-        if not ok then
-            Ledger.debug("Settings error in " .. name .. ": " .. tostring(err))
-            print("[IronmanLite] Settings error in " .. name .. ": " .. tostring(err))
-        end
-    end
-end
 
 local function sameValues(a, b)
     for _, p in ipairs(Difficulty.PARAMS) do
@@ -327,14 +169,10 @@ local function changed()
     return draft.index ~= base.index or not sameValues(draft.values, base.values)
 end
 
-local function allowCyberpsycho()
-    return true
-end
-
 -- The tier these values exactly match, or Custom.
 local function matchTier(values)
     for i, t in ipairs(Difficulty.TIERS) do
-        if (i ~= Difficulty.CYBERPSYCHO or allowCyberpsycho()) and sameValues(values, t) then return i end
+        if sameValues(values, t) then return i end
     end
     return Difficulty.CUSTOM
 end
@@ -358,17 +196,8 @@ local function customEntry()
     return nil
 end
 
--- While Cyberpsycho is selected its settings can't be edited: show them greyed out.
+-- While Cyberpsycho is selected its settings can't be edited (shown greyed out).
 local function locked() return draft.index == Difficulty.CYBERPSYCHO end
-local lockable = {}
-local function applyLock(o)
-    if not o or not o.controller then return end
-    pcall(function()
-        local root = o.controller:GetRootWidget()
-        root:SetOpacity(locked() and 0.35 or 1.0)
-        root:SetInteractive(not locked())
-    end)
-end
 
 -- Show the draft's values on every control.
 local function showDraft()
@@ -379,18 +208,16 @@ local function showDraft()
         if ui.switch then
             ns.setOption(o, v == 1)
         else
-            setList(o, positionOf(ui, v))
+            Widgets.setList(o, positionOf(ui, v))
         end
     end
     updating = false
-    for _, o in pairs(paramOptions) do applyLock(o) end
     buildSelector()
     buildTail()
 end
 
 local function onTier(pos)
     if updating then return end
-    Ledger.debug("Settings: difficulty selector -> position " .. tostring(pos))
     local choice = tierChoices[pos]
     if not choice then return end
     draft.index = choice.index
@@ -409,7 +236,6 @@ local function onParam(ui, value)
     end
     draft.values[ui.key] = value
     draft.index = matchTier(draft.values)
-    Ledger.debug(("Settings: %s -> %s (now %s)"):format(ui.key, tostring(value), draftLabel()))
     showDraft()
 end
 
@@ -448,9 +274,9 @@ buildTail = function()
     tailRows = {}
     local function add(o) tailRows[#tailRows + 1] = o end
     if diffText[1] then
-        setRow(diffText[1], "New difficulty: " .. draftLabel())
-        setRow(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview())
-        setRow(diffText[3], "The leaderboard shows the lowest difficulty used in a run.")
+        Widgets.setText(diffText[1], "New difficulty: " .. draftLabel())
+        Widgets.setText(diffText[2], "New leaderboard difficulty: " .. leaderboardPreview())
+        Widgets.setText(diffText[3], "The leaderboard shows the lowest difficulty used in a run.")
     end
     if changed() then
         add(ns.addButton(DIFF_PATH, "Cancel", "Discard these changes.", "Cancel", 45, function()
@@ -467,9 +293,7 @@ end
 buildSelector = function()
     local entries = {}
     for i, t in ipairs(Difficulty.TIERS) do
-        if i ~= Difficulty.CYBERPSYCHO or allowCyberpsycho() then
-            entries[#entries + 1] = { index = i, values = t, rank = Difficulty.rankFor(i, t), name = t.name }
-        end
+        entries[#entries + 1] = { index = i, values = t, rank = Difficulty.rankFor(i, t), name = t.name }
     end
     local cv = customEntry()
     if cv then
@@ -487,9 +311,8 @@ buildSelector = function()
     if sig == selectorSig then return end
     selectorSig = sig
     tierChoices = entries
-    if tierOption then ns.removeOption(tierOption) end
-    if tierOption then listOptions[tierOption] = nil end
-    tierOption = listSlider(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
+    if tierOption then Widgets.removeList(tierOption) end
+    tierOption = Widgets.listSlider(DIFF_PATH, base.inRun and "Difficulty (this run)" or "Difficulty (new runs)",
         (base.inRun and "Cycle through to preview a change below, then Apply. "
             or "Used when a run starts. Raising difficulty after a run starts won't count for the leaderboard. ")
             .. "Change any setting below to make a custom difficulty; once applied it's kept here until you apply a standard one.",
@@ -504,20 +327,6 @@ function Settings.resetDifficulty()
     showDraft()
 end
 
--- Native Settings UI recreates widgets each time the page opens: grey them out as they appear.
-local function hookSpawns()
-    for _, name in ipairs({ "spawnStringList", "spawnSwitch", "spawnRangeInt" }) do
-        local inner = ns[name]
-        if type(inner) == "function" then
-            ns[name] = function(this, option, idx)
-                inner(this, option, idx)
-                if listOptions[option] then listText(option) end
-                if lockable[option] then applyLock(option) end
-            end
-        end
-    end
-end
-
 local function addParamControls()
     for _, ui in ipairs(PARAM_UI) do
         if ui.switch then
@@ -527,12 +336,12 @@ local function addParamControls()
         else
             local names = {}
             for i, v in ipairs(ui.values) do names[i] = ui.fmt and ui.fmt(v) or tostring(v) end
-            paramOptions[ui.key] = listSlider(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
+            paramOptions[ui.key] = Widgets.listSlider(DIFF_PATH, ui.label, ui.desc .. " Left is easier, right is harder.",
                 names, 1, guarded(ui.key, function(pos)
                     onParam(ui, ui.values[pos])
                 end))
         end
-        lockable[paramOptions[ui.key]] = true
+        Widgets.setLockable(paramOptions[ui.key], locked)
     end
 end
 
@@ -548,33 +357,7 @@ end
 local tickTimer = 0
 function Settings.tick(delta)
     if not ns then return end
-    -- Safety net: never leave our tabs hidden after RCF has finished collecting.
-    if hiddenTabs then
-        for id, tab in pairs(hiddenTabs) do ns.data[id] = tab end
-        hiddenTabs = nil
-    end
-    debugOnce("tick", "Settings: tick running")
-    -- Keep list sliders showing names (Native Settings UI writes numbers when it builds them).
-    do
-        for o in pairs(listOptions) do
-            if o.controller then
-                local ok, err = pcall(function()
-                    if IsDefined(o.controller) then
-                        local want = o.names[math.floor((o.controller.newValue or 1) + 0.5)] or ""
-                        local before = o.controller.ValueText:GetText()
-                        if before ~= want then
-                            listText(o)
-                            debugOnce("name:" .. o.label, ("Settings: %s showed '%s', set '%s', now '%s'"):format(
-                                o.label, tostring(before), want, tostring(o.controller.ValueText:GetText())))
-                        end
-                    else
-                        debugOnce("undef:" .. o.label, "Settings: " .. o.label .. " controller not defined")
-                    end
-                end)
-                if not ok then debugOnce("err:" .. o.label, "Settings: name check failed for " .. o.label .. ": " .. tostring(err)) end
-            end
-        end
-    end
+    Widgets.tick()
     tickTimer = tickTimer + delta
     if tickTimer < 2 then return end
     tickTimer = 0
@@ -589,18 +372,18 @@ function Settings.init()
         return
     end
 
+    Widgets.init(ns, TABS)
+
     ns.addTab("/ironmanlite", "Ironman Lite")
     ns.addSubcategory(RUN_PATH, "Current run")
-    for i = 1, 5 do runText[i] = textRow(RUN_PATH) end
+    for i = 1, 5 do runText[i] = Widgets.textRow(RUN_PATH) end
+
     ns.addTab("/ironmanlitediff", "Ironman Lite: Difficulty")
     ns.addSubcategory(DIFF_PATH, "Difficulty")
-    hookSpawns()
-    hookLists()
-    hideFromRcf()
     addParamControls()
-    for i = 1, 3 do diffText[i] = textRow(DIFF_PATH) end
+    for i = 1, 3 do diffText[i] = Widgets.textRow(DIFF_PATH) end
 
-    local NR = "/ironmanlite/newrun"
+    local NR = RULES_PATH
     ns.addSubcategory(NR, "Run rules")
     ns.addSwitch(NR, "Block saving during police chases",
         "Edgerunner and above. Vanilla already blocks this; some police mods (such as NCPDPPE) allow it, but their saves don't keep your stars. Leaving a chase costs a backup either way. On: saving waits until you've lost the police.",
@@ -614,7 +397,7 @@ function Settings.init()
         end)
 
     -- Status display: the HUD indicator and the optional primed/stable messages.
-    local SD = "/ironmanlitedisplay/status"
+    local SD = DISPLAY_PATH
     ns.addTab("/ironmanlitedisplay", "Ironman Lite: Display")
     ns.addSubcategory(SD, "Status display")
     ns.addSwitch(SD, "Show backup indicator",
@@ -622,14 +405,14 @@ function Settings.init()
         Ledger.getPref("show_hud", 1) == 1, true, function(on)
             Ledger.setPref("show_hud", on and 1 or 0)
         end)
-    listSlider(SD, "Indicator visibility",
+    Widgets.listSlider(SD, "Indicator visibility",
         "In combat or weapon drawn: shows while in combat, primed or holding a weapon, and for a few seconds after loading; hides 3 seconds after. Kinder to OLED screens.",
         { "Always", "Combat or weapon drawn" }, Ledger.getPref("hud_visibility", 2), function(i)
             Ledger.setPref("hud_visibility", i)
         end)
     local posNames = {}
     for i, p in ipairs(Hud.POSITIONS) do posNames[i] = p.name end
-    listSlider(SD, "Indicator position",
+    Widgets.listSlider(SD, "Indicator position",
         "Where the indicator sits. Above phone: bottom left. Right of stamina bar: clear of the call panel. Fine-tune it with the offsets below.",
         posNames, Ledger.getPref("hud_position", 1), function(index)
             Ledger.setPref("hud_position", index)
@@ -676,9 +459,9 @@ function Settings.init()
         end)
 
     if Config.DEV then
-        ns.addSubcategory("/ironmanlite/test", "Test build")
+        ns.addSubcategory(TEST_PATH, "Test build")
 
-        ns.addButton("/ironmanlite/test", "Start test run on this save",
+        ns.addButton(TEST_PATH, "Start test run on this save",
             "Starts a hardcore run on the loaded save using the new-run difficulty, flagged as a Test run. Save afterwards to keep it.",
             "Start", 45, function()
                 if not inGame() then return end
@@ -687,7 +470,7 @@ function Settings.init()
                 GameHUD.ShowMessage(msg)
             end)
 
-        ns.addButton("/ironmanlite/test", "Restore one life",
+        ns.addButton(TEST_PATH, "Restore one life",
             "Undoes one counted death for this run, including the one that ended it. Test build only.",
             "Restore", 45, function()
                 if not inGame() then return end
