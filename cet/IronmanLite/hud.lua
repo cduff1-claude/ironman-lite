@@ -100,6 +100,13 @@ end
 local function create()
     window = getHudWindow()
     if not window then return false end
+    -- After a CET "Reload all mods" the previous copy's indicator is still on screen: remove it.
+    pcall(function()
+        for _ = 1, 3 do
+            if not window:GetWidgetByPath(BuildWidgetPath({ "IronmanLiteIndicator" })) then break end
+            window:RemoveChildByName(CName.new("IronmanLiteIndicator"))
+        end
+    end)
     local ok, err = pcall(function()
         local t = inkText.new()
         t:SetName(CName.new("IronmanLiteIndicator"))
