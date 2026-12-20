@@ -74,9 +74,19 @@ local function listText(o)
     end)
 end
 
+local setList
 local function listSlider(path, label, desc, names, pos, callback, index)
-    local o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, pos, function(v)
-        callback(math.floor(v + 0.5))
+    local o
+    o = ns.addRangeInt(path, label, desc, 1, #names, 1, pos, pos, function(v)
+        local p = math.floor(v + 0.5)
+        -- Moving a slider from code can produce a late event carrying its old value: undo it.
+        if o and o.staleUntil and os.clock() < o.staleUntil and p == o.stalePos then
+            local want = o.wantPos
+            o.staleUntil = nil
+            Cron.After(0.05, function() setList(o, want) end)
+            return
+        end
+        callback(p)
     end, index)
     o.names = names
     listOptions[o] = true
@@ -84,8 +94,10 @@ local function listSlider(path, label, desc, names, pos, callback, index)
     return o
 end
 
-local ignoreUntil = 0
-local function setList(o, pos)
+setList = function(o, pos)
+    if o.currentValue ~= pos then
+        o.stalePos, o.wantPos, o.staleUntil = o.currentValue, pos, os.clock() + 0.5
+    end
     o.currentValue = pos
     local c = o.controller
     if c then
@@ -97,8 +109,6 @@ local function setList(o, pos)
             end
         end)
     end
-    -- Slider events from moving it can arrive a moment later with stale values: ignore them.
-    ignoreUntil = os.clock() + 0.3
     listText(o)
 end
 
@@ -344,10 +354,6 @@ end
 
 local function onParam(ui, value)
     if updating then return end
-    if os.clock() < ignoreUntil then
-        Cron.After(0.35, function() if os.clock() >= ignoreUntil then showDraft() end end)
-        return
-    end
     if draft.index == Difficulty.CYBERPSYCHO then
         -- Cyberpsycho can't be customised: put the value back.
         Cron.After(0.05, showDraft)
