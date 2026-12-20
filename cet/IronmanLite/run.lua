@@ -240,11 +240,11 @@ local CHASE_LOCK = "IronmanLiteChase"
 local function setChaseLock(on)
     if on == state.chaseLocked then return end
     local ok, err = pcall(function()
-        local game = Game.GetPlayer():GetGame()
+        -- CET supplies the GameInstance argument of static script functions itself.
         if on then
-            SaveLocksManager.RequestSaveLockAdd(game, CName.new(CHASE_LOCK))
+            SaveLocksManager.RequestSaveLockAdd(CName.new(CHASE_LOCK))
         else
-            SaveLocksManager.RequestSaveLockRemove(game, CName.new(CHASE_LOCK))
+            SaveLocksManager.RequestSaveLockRemove(CName.new(CHASE_LOCK))
         end
     end)
     if ok then
