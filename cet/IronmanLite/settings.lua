@@ -24,12 +24,17 @@ end
 
 -- A plain text row: the settings list's own row widget with only its label showing, so it
 -- matches the other labels. Native Settings UI recreates it each time the page opens.
+-- The settings screen's controller, needed to spawn rows. Captured from the game directly.
+local mainController = nil
+Observe("SettingsMainGameController", "OnInitialize", function(this) mainController = this end)
+Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
+
 local function textRow(path)
     local row = { text = "", visible = true }
     row.option = ns.addCustom(path, function(parent, option)
         row.ctrl = nil
         local ok, err = pcall(function()
-            local widget = ns.settingsMainController:SpawnFromLocal(parent, "settingsSelectorBool")
+            local widget = (mainController or ns.settingsMainController):SpawnFromLocal(parent, "settingsSelectorBool")
             widget:SetName(StringToName(option.widgetName))
             local ctrl = widget:GetController()
             ctrl.LabelText:SetText(row.text)
@@ -230,7 +235,7 @@ local function copy(v) local c = {} for k, x in pairs(v) do c[k] = x end return 
 local function guarded(name, fn)
     return function(...)
         local args = { ... }
-        local ok, err = xpcall(function() return fn(unpack(args)) end, debug.traceback)
+        local ok, err = xpcall(function() return fn(unpack(args)) end, function(e) return tostring(e) end)
         if not ok then
             Ledger.debug("Settings error in " .. name .. ": " .. tostring(err))
             print("[IronmanLite] Settings error in " .. name .. ": " .. tostring(err))
@@ -470,6 +475,19 @@ end
 local tickTimer = 0
 function Settings.tick(delta)
     if not ns then return end
+    -- Keep list sliders showing names (Native Settings UI writes numbers when it builds them).
+    if mainController then
+        for o in pairs(listOptions) do
+            if o.controller then
+                pcall(function()
+                    if IsDefined(o.controller) then
+                        local want = o.names[math.floor((o.controller.newValue or 1) + 0.5)] or ""
+                        if o.controller.ValueText:GetText() ~= want then listText(o) end
+                    end
+                end)
+            end
+        end
+    end
     tickTimer = tickTimer + delta
     if tickTimer < 2 then return end
     tickTimer = 0
