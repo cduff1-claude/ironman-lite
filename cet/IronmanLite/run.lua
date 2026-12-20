@@ -608,6 +608,7 @@ function Run.economy()
     local run = Ledger.getRun(state.runId)
     local level = playerLevel()
     local gained = math.max(0, level - ((run and run.start_level) or level))
+    if getFact(Config.FACT.dogtown) == 1 then gained = gained + Config.DOGTOWN_LEVEL_OFFSET end
     local lives, storage = Run.computeLives()
     local e = { level = level, gained = gained, lives = lives, storage = storage,
         bought = getFact(Config.FACT.bought), upgrades = getFact(Config.FACT.upgrades), values = values }
@@ -625,7 +626,74 @@ function Run.economy()
     e.nextPrice = values.rate * (2 + gained)
     e.storageAllowed = values.storage == 1
     e.nextUpgrade = Run.STORAGE_UPGRADES[e.upgrades + 1]
+    -- Test builds can buy every storage upgrade regardless of level.
+    e.upgradeUnlocked = e.nextUpgrade ~= nil and (Config.DEV or level >= e.nextUpgrade.level)
+    e.money = Run.money()
     return e
+end
+
+---------------------------------------------------------------------------------------------
+-- Buying from Viktor (backups and relic storage upgrades). Prices are in thousands.
+---------------------------------------------------------------------------------------------
+
+local MONEY = "Items.money"
+
+function Run.money()
+    local ok, n = pcall(function()
+        return Game.GetTransactionSystem():GetItemQuantity(Game.GetPlayer(), ItemID.FromTDBID(TweakDBID.new(MONEY)))
+    end)
+    return ok and n or 0
+end
+
+local function takeMoney(amount)
+    return pcall(function()
+        Game.GetTransactionSystem():RemoveItem(Game.GetPlayer(), ItemID.FromTDBID(TweakDBID.new(MONEY)), amount)
+    end)
+end
+
+-- Whether a backup can be bought now: ok, price (k), and a short reason when it can't.
+function Run.backupOffer()
+    local e = Run.economy()
+    if not e then return false, 0, "no hardcore run" end
+    if not e.canBuy then return false, e.price, "not sold on this difficulty" end
+    if e.storageFull then return false, e.price, "relic storage full" end
+    if e.available == 0 then return false, e.price, ("next at level %d"):format(e.level + 1) end
+    if e.money < e.price * 1000 then return false, e.price, "not enough eddies" end
+    return true, e.price
+end
+
+function Run.storageOffer()
+    local e = Run.economy()
+    if not e then return false, 0, "no hardcore run" end
+    if not e.storageAllowed then return false, 0, "not available on this difficulty" end
+    if not e.nextUpgrade then return false, 0, "fully upgraded" end
+    local price = e.nextUpgrade.cost
+    if not e.upgradeUnlocked then return false, price, ("from level %d"):format(e.nextUpgrade.level) end
+    if e.money < price * 1000 then return false, price, "not enough eddies" end
+    return true, price
+end
+
+function Run.buyBackup()
+    local ok, price, why = Run.backupOffer()
+    if not ok then return false, "Can't buy a backup: " .. why .. "." end
+    if not takeMoney(price * 1000) then return false, "Couldn't take payment." end
+    setFact(Config.FACT.bought, getFact(Config.FACT.bought) + 1)
+    setFact(Config.FACT.lastbuy, playerLevel())
+    Ledger.addEvent(state.runId, "bought_backup", playerLevel())
+    local lives, storage = Run.computeLives()
+    log(("Bought a backup for %dk. %d of %d stored."):format(price, lives, storage))
+    return true, ("Engram backed up. %d of %d stored."):format(lives, storage)
+end
+
+function Run.buyStorage()
+    local ok, price, why = Run.storageOffer()
+    if not ok then return false, "Can't upgrade storage: " .. why .. "." end
+    if not takeMoney(price * 1000) then return false, "Couldn't take payment." end
+    setFact(Config.FACT.upgrades, getFact(Config.FACT.upgrades) + 1)
+    Ledger.addEvent(state.runId, "bought_storage", playerLevel())
+    local lives, storage = Run.computeLives()
+    log(("Bought a storage upgrade for %dk. Storage now %d."):format(price, storage))
+    return true, ("Relic storage expanded to %d."):format(storage)
 end
 
 function Run.currentRank()
@@ -687,7 +755,7 @@ function Run.onChange(fn) changeListener = fn end
 local function notifyChange() if changeListener then pcall(changeListener) end end
 
 -- Every state change redraws the settings rows.
-for _, name in ipairs({ "evaluate", "onDeath", "forfeit", "startTestRun", "restoreLife", "changeDifficulty" }) do
+for _, name in ipairs({ "evaluate", "onDeath", "forfeit", "startTestRun", "restoreLife", "changeDifficulty", "buyBackup", "buyStorage" }) do
     local inner = Run[name]
     Run[name] = function(...)
         local a, b = inner(...)

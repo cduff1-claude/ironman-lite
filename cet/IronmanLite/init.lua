@@ -7,6 +7,7 @@ local Ledger = require("ledger")
 local Native = require("native")
 local Run = require("run")
 local Settings = require("settings")
+local Viktor = require("viktor")
 local Hud = require("hud")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
@@ -56,6 +57,7 @@ registerForEvent("onInit", function()
     end)
 
     Settings.init()
+    Viktor.init()
 
     if GameSession.IsLoaded() then
         scheduleEvaluate()
@@ -68,6 +70,7 @@ registerForEvent("onUpdate", function(delta)
     Run.pollArming(delta)
     Hud.update(delta, Run.hudState)
     if Settings then Settings.tick(delta) end
+    Viktor.tick(delta)
 end)
 
 registerForEvent("onShutdown", function()

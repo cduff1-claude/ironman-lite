@@ -49,6 +49,7 @@ local KINDS = {
     start = true, death = true, restore = true, flatline = true, forfeit = true, unverified = true,
     forgiven_crash = true, forgiven_hang = true, forgiven_allowance = true,
     difficulty = true, -- level field holds the new difficulty rank
+    bought_backup = true, bought_storage = true,
 }
 
 local function exec(sql)
