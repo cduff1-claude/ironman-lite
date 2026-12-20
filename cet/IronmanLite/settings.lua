@@ -133,6 +133,27 @@ setList = function(o, pos)
     listText(o)
 end
 
+-- Redscript Configuration Framework's bridge copies every Native Settings UI tab into its
+-- "Configure Mods" menu, where our live rows can't work. Hide our tabs while it collects them.
+local OUR_TABS = { "ironmanlite", "ironmanlitediff", "ironmanlitedisplay" }
+local hiddenTabs = nil
+local function hideFromRcf()
+    local cls = "RedscriptConfigFramework.DVRCF_CetCollector"
+    pcall(Observe, cls, "EmitCollect", function()
+        if hiddenTabs or not ns or type(ns.data) ~= "table" then return end
+        hiddenTabs = {}
+        for _, id in ipairs(OUR_TABS) do
+            hiddenTabs[id] = ns.data[id]
+            ns.data[id] = nil
+        end
+    end)
+    pcall(ObserveAfter, cls, "EmitCollect", function()
+        if not hiddenTabs then return end
+        for id, tab in pairs(hiddenTabs) do ns.data[id] = tab end
+        hiddenTabs = nil
+    end)
+end
+
 local listHooked = false
 local function hookLists()
     if listHooked then return end
@@ -527,6 +548,11 @@ end
 local tickTimer = 0
 function Settings.tick(delta)
     if not ns then return end
+    -- Safety net: never leave our tabs hidden after RCF has finished collecting.
+    if hiddenTabs then
+        for id, tab in pairs(hiddenTabs) do ns.data[id] = tab end
+        hiddenTabs = nil
+    end
     debugOnce("tick", "Settings: tick running")
     -- Keep list sliders showing names (Native Settings UI writes numbers when it builds them).
     do
@@ -570,6 +596,7 @@ function Settings.init()
     ns.addSubcategory(DIFF_PATH, "Difficulty")
     hookSpawns()
     hookLists()
+    hideFromRcf()
     addParamControls()
     for i = 1, 3 do diffText[i] = textRow(DIFF_PATH) end
 
