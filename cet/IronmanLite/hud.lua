@@ -7,10 +7,11 @@ local Ledger = require("ledger")
 local Hud = {}
 
 -- raise: how far the indicator moves up while the health and stamina bars are hidden.
+-- callDrop: how far it moves down during an active call, to clear the call line.
 local POSITIONS = {
-    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95 },
-    { name = "Above phone", anchor = "BottomLeft", x = 70, y = 470, raise = 0 },
-    { name = "Right of stamina bar", anchor = "TopLeft", x = 850, y = 160, raise = 0 },
+    { name = "Under stamina bar", anchor = "TopLeft",    x = 70, y = 215, raise = 95, callDrop = 120 },
+    { name = "Above phone", anchor = "BottomLeft", x = 70, y = 470, raise = 0, callDrop = 0 },
+    { name = "Right of stamina bar", anchor = "TopLeft", x = 850, y = 160, raise = 0, callDrop = 0 },
 }
 local RAISE_DELAY = 3 -- seconds the bars must stay hidden before moving up
 local IDLE_HIDE_DELAY = 3 -- auto-hide: seconds after combat ends / weapon holstered
@@ -34,6 +35,7 @@ local widget = nil
 local window = nil
 local lastText, lastMode, lastVisible = nil, nil, nil
 local raised = false
+local onCall = false
 local hiddenFor = 0
 local idleFor = 0
 local sinceReset = 0
@@ -67,6 +69,7 @@ local function applyLayout()
     local x = pos.x + pref("hud_nudge_x", 0)
     local y = pos.y + pref("hud_nudge_y", 0)
     if raised and pref("hud_follow_bars", 1) == 1 then y = y - pos.raise end
+    if onCall then y = y + (pos.callDrop or 0) end
     pcall(function()
         widget:SetAnchor(inkEAnchor[pos.anchor])
         if pos.anchor == "BottomLeft" then
@@ -182,6 +185,10 @@ function Hud.update(delta, getState)
         local wantRaised = hiddenFor >= RAISE_DELAY
         if wantRaised ~= raised then
             raised = wantRaised
+            applyLayout()
+        end
+        if (state.onCall == true) ~= onCall then
+            onCall = state.onCall == true
             applyLayout()
         end
         if state.mode ~= lastMode then

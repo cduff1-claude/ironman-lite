@@ -827,21 +827,24 @@ function Run.hudState()
     end)
     local engaged = state.inCombatNow or state.armed or weaponOut
 
-    -- Hide while the incoming/active call panel is on screen (it opens where the indicator sits).
-    local inCall = false
+    -- Calls: the ringing panel is large and opens where the indicator sits, so hide for that.
+    -- An active call only leaves a slim line (some missions keep one open throughout), so the
+    -- indicator moves down below it instead.
+    local ringing, onCall = false, false
     pcall(function()
         local defs = Game.GetAllBlackboardDefs()
         local v = Game.GetBlackboardSystem():Get(defs.UI_ComDevice):GetVariant(defs.UI_ComDevice.PhoneCallInformation)
         if v then
             local info = FromVariant(v)
             local phase = EnumInt(info.callPhase)
-            inCall = phase == 1 or phase == 2 -- IncomingCall, StartCall
+            ringing = phase == 1 -- IncomingCall
+            onCall = phase == 2  -- StartCall (in progress)
         end
     end)
-    if inCall and Ledger.getPref("hud_hide_calls", 1) == 1 then
+    if ringing and Ledger.getPref("hud_hide_calls", 1) == 1 then
         return { visible = false }
     end
-    return { visible = true, text = text, mode = mode, barsHidden = barsHidden, engaged = engaged }
+    return { visible = true, text = text, mode = mode, barsHidden = barsHidden, engaged = engaged, onCall = onCall }
 end
 
 -- Fast travel rule for the loaded run: 0 allowed, 1 metro only, 2 disabled (no run: allowed).

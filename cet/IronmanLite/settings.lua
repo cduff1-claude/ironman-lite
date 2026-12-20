@@ -450,8 +450,8 @@ function Settings.init()
             Ledger.setPref("hud_nudge_y", v)
             Hud.relayout()
         end)
-    ns.addSwitch(SD, "Hide indicator during calls",
-        "Hides the indicator while the call panel is on screen.",
+    ns.addSwitch(SD, "Hide indicator while a call rings",
+        "Hides the indicator while the incoming call panel is on screen. During a call in progress it moves down below the call line instead.",
         Ledger.getPref("hud_hide_calls", 1) == 1, true, function(on)
             Ledger.setPref("hud_hide_calls", on and 1 or 0)
         end)
