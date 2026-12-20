@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.7.3-stage4",
+    VERSION = "0.7.4-stage4",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -16,13 +16,20 @@ return {
     -- the run starts higher than a typical early Act 2. Placeholder, to be tuned.
     DOGTOWN_LEVEL_OFFSET = 5,
 
-    -- Mandatory boss fights: deaths to these don't use a backup while "Mandatory bosses" is set
-    -- to "Deaths don't count". Keyed by the boss's character record (quest-specific records, so
-    -- the same person met elsewhere isn't covered). Value: the job, for reference.
-    MANDATORY_BOSSES = {
-        ["Character.q110_animals_boss"] = "q110_voodoo (I Walk the Line): Matilda",
+    -- Story bosses: deaths to these don't use a backup while "Story bosses" is set to "Deaths
+    -- don't count". Keyed by the boss's character record (from the game's own boss records).
+    -- Value: where they're fought, for reference.
+    STORY_BOSSES = {
+        ["Character.q003_royce_boss"] = "Royce (The Pickup, Act 1)",
+        ["Character.main_boss_royce"] = "Royce",
+        ["Character.q110_animals_boss"] = "Sasquatch (I Walk the Line)",
+        ["Character.main_boss_oda"] = "Oda (Play It Safe)",
+        ["Character.q112_smasher"] = "Adam Smasher",
+        ["Character.main_boss_adam_smasher"] = "Adam Smasher",
+        ["Character.main_boss_chimera"] = "Phantom Liberty story boss",
+        ["Character.q304_kurt_miniboss"] = "Phantom Liberty story boss",
     },
-    BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to count as theirs
+    BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to be put down to them
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and
     -- nothing primes the backup during this time, so leaving again straight away is free.

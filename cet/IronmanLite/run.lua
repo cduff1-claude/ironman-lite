@@ -169,7 +169,7 @@ function Run.evaluate(showMessage)
     if showMessage then GameHUD.ShowMessage(state.statusText) end
 end
 
--- The last mandatory boss to hit V, so a death can be put down to them. Deaths are signalled
+-- The last story boss to hit V, so a death can be put down to them. Deaths are signalled
 -- before the killer is known, so this is tracked from hits as they land.
 local lastBossHit = nil -- { record, at }
 
@@ -183,14 +183,14 @@ function Run.noteHit(evt)
         local attacker = evt.attackData:GetInstigator()
         if not attacker or not IsDefined(attacker) then return end
         local r = recordOf(attacker)
-        if r and Config.MANDATORY_BOSSES[r] then lastBossHit = { record = r, at = os.time() } end
+        if r and Config.STORY_BOSSES[r] then lastBossHit = { record = r, at = os.time() } end
     end)
 end
 
 function Run.clearBossHit() lastBossHit = nil end
 
--- Records who killed V and the job being tracked, to build the list of mandatory boss fights
--- (whose deaths will be exempt). Diagnostic only for now.
+-- Records who killed V and the job being tracked, to check the list of story boss fights
+-- (story bosses, whose deaths are exempt). Diagnostic only for now.
 local lastKillerNote = 0
 function Run.noteKiller(evt)
     if os.time() - lastKillerNote < 3 then return end
@@ -236,13 +236,13 @@ function Run.onDeath(source)
         return
     end
 
-    -- Mandatory boss fights don't use a backup (unless the difficulty says they count).
+    -- Story boss fights don't use a backup (unless the difficulty says they count).
     if lastBossHit and os.time() - lastBossHit.at <= Config.BOSS_HIT_WINDOW and currentValues().boss == 1 then
-        local who = Config.MANDATORY_BOSSES[lastBossHit.record]
+        local who = Config.STORY_BOSSES[lastBossHit.record]
         lastBossHit = nil
         Run.disarm()
         Ledger.addEvent(state.runId, "boss_exempt", playerLevel())
-        log("Death to a mandatory boss (" .. who .. "): not counted.")
+        log("Death to a story boss (" .. who .. "): not counted.")
         GameHUD.ShowWarning("Relic: Engram held through the fight. No backup used.", 10)
         return
     end

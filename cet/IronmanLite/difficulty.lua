@@ -32,7 +32,7 @@ D.PARAMS = {
     { key = "cap",       label = "Buying backups",            harder = function(v) return v end },
     { key = "storage",   label = "Storage upgrades",          harder = function(v) return 1 - v end },
     { key = "wanted",    label = "Police stars prime backup", harder = function(v) return v end },
-    { key = "boss",      label = "Mandatory boss deaths exempt", harder = function(v) return 1 - v end },
+    { key = "boss",      label = "Story boss deaths exempt", harder = function(v) return 1 - v end },
     { key = "act1",      label = "Act 1 deaths",              harder = function(v) return v end },
     { key = "success",   label = "Run counts as survived at",  harder = function(v) return v end },
     { key = "ft",        label = "Fast travel",               harder = function(v) return v end },
