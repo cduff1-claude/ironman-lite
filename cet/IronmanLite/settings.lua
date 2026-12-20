@@ -26,8 +26,6 @@ end
 -- matches the other labels. Native Settings UI recreates it each time the page opens.
 -- The settings screen's controller, needed to spawn rows. Captured from the game directly.
 local mainController = nil
-Observe("SettingsMainGameController", "OnInitialize", function(this) mainController = this end)
-Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
 
 local function textRow(path)
     local row = { text = "", visible = true }
@@ -95,6 +93,9 @@ local listHooked = false
 local function hookLists()
     if listHooked then return end
     listHooked = true
+    -- The settings screen's controller (Observe can only be registered during onInit).
+    Observe("SettingsMainGameController", "OnInitialize", function(this) mainController = this end)
+    Observe("SettingsMainGameController", "OnUninitialize", function() mainController = nil end)
     -- After Native Settings UI writes the number, put the name back.
     ObserveAfter("SettingsSelectorControllerInt", "Refresh", function(this)
         for o in pairs(listOptions) do
