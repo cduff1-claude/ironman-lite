@@ -458,7 +458,7 @@ function Settings.init()
             Hud.relayout()
         end)
     ns.addSwitch(SD, "Chase countdown",
-        "Shows the seconds until a police chase ends, under the wanted stars, once the police have lost sight of V. Shown whenever a chase is stopping you saving, on any difficulty.",
+        "Shows the seconds until a police chase ends, under the wanted stars, once the police have lost sight of V. Shown in any chase, on any difficulty.",
         Ledger.getPref("chase_timer", 1) == 1, true, function(on)
             Ledger.setPref("chase_timer", on and 1 or 0)
         end)

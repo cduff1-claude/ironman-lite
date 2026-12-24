@@ -3,11 +3,9 @@
 -- Once the police lose sight of V the stars go grey (searching), then blink, and the chase ends
 -- when the blinking runs out. Both phases are timers in the game's delay system, so the time
 -- left can be read exactly: searching time left + the blinking time, or blinking time left.
--- Shown under the wanted stars while a chase is stopping V saving (the game's own lock, or
--- Ironman Lite's), whatever the difficulty.
+-- Shown under the wanted stars during any chase, whatever the difficulty.
 
 local Ledger = require("ledger")
-local Run = require("run")
 
 local ChaseTimer = {}
 
@@ -66,15 +64,6 @@ function ChaseTimer.secondsLeft()
         log("couldn't read the police timers: " .. tostring(result))
     end
     return nil
-end
-
--- Whether a chase is stopping V saving: the game's own lock or Ironman Lite's.
-local function savingBlockedByChase()
-    if Run.chaseSaveLocked() then return true end
-    local ok, locked = pcall(function()
-        return Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem")):IsSavingLocked()
-    end)
-    return ok and locked == true
 end
 
 local function window()
@@ -149,7 +138,7 @@ function ChaseTimer.update(delta)
     timer = 0
 
     local secs = nil
-    if pref("chase_timer", 1) == 1 and savingBlockedByChase() then secs = ChaseTimer.secondsLeft() end
+    if pref("chase_timer", 1) == 1 then secs = ChaseTimer.secondsLeft() end
     local visible = secs ~= nil
 
     if not widget then
