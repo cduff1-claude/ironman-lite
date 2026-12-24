@@ -1,0 +1,174 @@
+-- Ironman Lite: police chase countdown
+--
+-- Once the police lose sight of V the stars go grey (searching), then blink, and the chase ends
+-- when the blinking runs out. Both phases are timers in the game's delay system, so the time
+-- left can be read exactly: searching time left + the blinking time, or blinking time left.
+-- Shown under the wanted stars while a chase is stopping V saving (the game's own lock, or
+-- Ironman Lite's), whatever the difficulty.
+
+local Ledger = require("ledger")
+local Run = require("run")
+
+local ChaseTimer = {}
+
+local NAME = "IronmanLiteChaseTimer"
+local FONT = "base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily"
+local THEME_STYLE = "base\\gameplay\\gui\\common\\main_colors.inkstyle"
+local FALLBACK = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 }
+-- Under the wanted stars, below the minimap (top right). Adjustable with the offsets.
+local BASE_X, BASE_Y = 250, 735
+
+local widget = nil
+local lastText, lastVisible = nil, nil
+local timer = 0
+local loggedFailure = false
+
+local function log(msg) spdlog.info("[IronmanLite] Chase timer: " .. msg) end
+local function pref(k, d) return Ledger.getPref(k, d) end
+
+-- Script fields may be exposed with or without their "m_" prefix.
+local function field(obj, name)
+    local ok, v = pcall(function() return obj[name] end)
+    if ok and v ~= nil then return v end
+    ok, v = pcall(function() return obj["m_" .. name] end)
+    if ok then return v end
+end
+
+local function remaining(delays, id)
+    if not id then return 0 end
+    local ok, t = pcall(function() return delays:GetRemainingDelayTime(id) end)
+    if ok and type(t) == "number" and t > 0 then return t end
+    return 0
+end
+
+-- Seconds until the chase ends, or nil when there's no countdown running.
+function ChaseTimer.secondsLeft()
+    local ok, result = pcall(function()
+        local prevention = Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem"))
+        if not prevention or not prevention:IsChasingPlayer() then return nil end
+        if field(prevention, "forceEternalGreyStars") then return nil end
+        local delays = Game.GetDelaySystem()
+        local searching = remaining(delays, field(prevention, "searchingStatusDelayID"))
+        local blinking = remaining(delays, field(prevention, "blinkingStatusDelayID"))
+        if blinking > 0 then return blinking end
+        if searching <= 0 then return nil end
+        -- Still searching: the blinking phase follows in full.
+        local blinkTime = 4.0
+        pcall(function()
+            local soft = Game.GetPreventionSpawnSystem():IsPlayerInSoftDeescalationTrigger()
+            if not soft then blinkTime = field(prevention, "preventionDataTable"):StateBlinkingStarTime() end
+        end)
+        return searching + blinkTime
+    end)
+    if ok then return result end
+    if not loggedFailure then
+        loggedFailure = true
+        log("couldn't read the police timers: " .. tostring(result))
+    end
+    return nil
+end
+
+-- Whether a chase is stopping V saving: the game's own lock or Ironman Lite's.
+local function savingBlockedByChase()
+    if Run.chaseSaveLocked() then return true end
+    local ok, locked = pcall(function()
+        return Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem")):IsSavingLocked()
+    end)
+    return ok and locked == true
+end
+
+local function window()
+    local ok, w = pcall(function()
+        return GameInstance.GetInkSystem():GetLayer(CName.new("inkHUDLayer")):GetVirtualWindow()
+    end)
+    return ok and w or nil
+end
+
+local function layout()
+    if not widget then return end
+    pcall(function()
+        widget:SetAnchor(inkEAnchor.TopRight)
+        widget:SetAnchorPoint(Vector2.new({ X = 1.0, Y = 0.0 }))
+        widget:SetMargin(inkMargin.new({ left = 0, top = BASE_Y + pref("chase_timer_y", 0),
+            right = BASE_X - pref("chase_timer_x", 0), bottom = 0 }))
+        widget:SetOpacity(pref("hud_brightness", 80) / 100)
+    end)
+end
+
+local function create()
+    local w = window()
+    if not w then return false end
+    -- After a CET "Reload all mods" the previous copy's timer is still on screen: remove it.
+    pcall(function()
+        for _ = 1, 3 do
+            if not w:GetWidgetByPath(BuildWidgetPath({ NAME })) then break end
+            w:RemoveChildByName(CName.new(NAME))
+        end
+    end)
+    local ok, err = pcall(function()
+        local t = inkText.new()
+        t:SetName(CName.new(NAME))
+        t:SetFontFamily(FONT)
+        t:SetFontStyle(CName.new("Medium"))
+        t:SetFontSize(40)
+        t:SetHorizontalAlignment(textHorizontalAlignment.Right)
+        t:SetText("")
+        t:SetVisible(false)
+        -- Coloured once, when made (never re-bound or unbound: see hud.lua).
+        local themed = pcall(function()
+            t:SetStyle(THEME_STYLE)
+            t:BindProperty(CName.new("tintColor"), CName.new("MainColors.Red"))
+        end)
+        if not themed then pcall(function() t:SetTintColor(HDRColor.new(FALLBACK)) end) end
+        t:Reparent(w)
+        widget = t
+    end)
+    if not ok then
+        widget = nil
+        if not loggedFailure then
+            loggedFailure = true
+            log("couldn't create the countdown: " .. tostring(err))
+        end
+        return false
+    end
+    lastText, lastVisible = nil, nil
+    layout()
+    return true
+end
+
+-- After each load the HUD is rebuilt: forget the old widget without touching it.
+function ChaseTimer.reset()
+    widget, lastText, lastVisible = nil, nil, nil
+end
+
+function ChaseTimer.relayout() layout() end
+
+function ChaseTimer.update(delta)
+    timer = timer + delta
+    if timer < 0.2 then return end
+    timer = 0
+
+    local secs = nil
+    if pref("chase_timer", 1) == 1 and savingBlockedByChase() then secs = ChaseTimer.secondsLeft() end
+    local visible = secs ~= nil
+
+    if not widget then
+        if not visible then return end
+        if not create() then return end
+    end
+    pcall(function()
+        if visible ~= lastVisible then
+            widget:SetVisible(visible)
+            lastVisible = visible
+        end
+        if visible then
+            local text = ("%ds"):format(math.ceil(secs))
+            if text ~= lastText then
+                widget:SetText(text)
+                lastText = text
+            end
+        end
+    end)
+end
+
+return ChaseTimer

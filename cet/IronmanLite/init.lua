@@ -9,6 +9,7 @@ local Run = require("run")
 local Settings = require("settings")
 local Viktor = require("viktor")
 local FastTravel = require("fasttravel")
+local ChaseTimer = require("chasetimer")
 local Hud = require("hud")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
@@ -18,6 +19,7 @@ local pendingEvaluate = nil
 local function scheduleEvaluate()
     Run.markLoaded()
     Hud.reset()
+    ChaseTimer.reset()
     if pendingEvaluate then Cron.Halt(pendingEvaluate) end
     pendingEvaluate = Cron.After(Config.LOAD_MESSAGE_DELAY, function()
         pendingEvaluate = nil
@@ -45,6 +47,7 @@ registerForEvent("onInit", function()
         Run.onLeaveSession("session ended")
         Run.markLoaded()
         Hud.reset()
+        ChaseTimer.reset()
         FastTravel.reset()
         Settings.refresh()
     end)
@@ -79,7 +82,10 @@ registerForEvent("onUpdate", function(delta)
     Cron.Update(delta)
     Run.pollArming(delta)
     -- Only touch the HUD while a game is actually running (not during loads or menus).
-    if GameSession.IsLoaded() then Hud.update(delta, Run.hudState) end
+    if GameSession.IsLoaded() then
+        Hud.update(delta, Run.hudState)
+        ChaseTimer.update(delta)
+    end
     if Settings then Settings.tick(delta) end
     Viktor.tick(delta)
     FastTravel.tick(delta)

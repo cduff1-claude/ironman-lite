@@ -912,6 +912,9 @@ function Run.hudState()
     return { visible = true, text = text, mode = mode, barsHidden = barsHidden, engaged = engaged, onCall = onCall }
 end
 
+-- Whether Ironman Lite's own chase save lock is on right now.
+function Run.chaseSaveLocked() return state.chaseLocked == true end
+
 -- Fast travel rule for the loaded run: 0 allowed, 1 metro only, 2 disabled (no run: allowed).
 function Run.fastTravelMode()
     if not state.active then return 0 end

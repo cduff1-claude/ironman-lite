@@ -9,6 +9,7 @@
 local Config = require("config")
 local Ledger = require("ledger")
 local Hud = require("hud")
+local ChaseTimer = require("chasetimer")
 local Run = require("run")
 local Difficulty = require("difficulty")
 local Widgets = require("widgets")
@@ -455,6 +456,21 @@ function Settings.init()
         -400, 400, 5, Hud.offset("y"), 0, function(v)
             Hud.setOffset("y", v)
             Hud.relayout()
+        end)
+    ns.addSwitch(SD, "Chase countdown",
+        "Shows the seconds until a police chase ends, under the wanted stars, once the police have lost sight of V. Shown whenever a chase is stopping you saving, on any difficulty.",
+        Ledger.getPref("chase_timer", 1) == 1, true, function(on)
+            Ledger.setPref("chase_timer", on and 1 or 0)
+        end)
+    ns.addRangeInt(SD, "Chase countdown horizontal offset", "Moves the countdown left (negative) or right (positive).",
+        -400, 400, 5, Ledger.getPref("chase_timer_x", 0), 0, function(v)
+            Ledger.setPref("chase_timer_x", v)
+            ChaseTimer.relayout()
+        end)
+    ns.addRangeInt(SD, "Chase countdown vertical offset", "Moves the countdown up (negative) or down (positive).",
+        -400, 400, 5, Ledger.getPref("chase_timer_y", 0), 0, function(v)
+            Ledger.setPref("chase_timer_y", v)
+            ChaseTimer.relayout()
         end)
     ns.addSwitch(SD, "Hide indicator while a call rings",
         "Hides the indicator while the incoming call panel is on screen. During a call in progress it moves down below the call line instead.",
