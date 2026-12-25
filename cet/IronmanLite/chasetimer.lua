@@ -15,8 +15,8 @@ local FONT = "base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily"
 local THEME_STYLE = "base\\gameplay\\gui\\common\\main_colors.inkstyle"
 local FALLBACK = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 }
 -- Under the wanted stars, below the minimap (top right). Adjustable with the offsets.
--- Measured on a 3440 x 1440 screen: a box under the stars, text centred in it.
-local BASE_X, BASE_Y = 284, 390
+-- Measured on a 3440 x 1440 screen: a box under the stars, text left-aligned with them.
+local BASE_X, BASE_Y = 287, 405
 local BOX_W, BOX_H = 191, 40
 local FONT_SIZE = 30
 
@@ -141,9 +141,9 @@ local function create()
         t:SetFontFamily(FONT)
         t:SetFontStyle(CName.new("Medium"))
         t:SetFontSize(FONT_SIZE)
-        t:SetAnchor(inkEAnchor.Centered)
-        t:SetAnchorPoint(Vector2.new({ X = 0.5, Y = 0.5 }))
-        t:SetHorizontalAlignment(textHorizontalAlignment.Center)
+        t:SetAnchor(inkEAnchor.CenterLeft)
+        t:SetAnchorPoint(Vector2.new({ X = 0.0, Y = 0.5 }))
+        t:SetHorizontalAlignment(textHorizontalAlignment.Left)
         t:SetVerticalAlignment(textVerticalAlignment.Center)
         t:SetText("")
         t:Reparent(box)
