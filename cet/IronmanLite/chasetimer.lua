@@ -60,7 +60,7 @@ local function readField(obj, name)
     return v
 end
 
--- Seconds until the chase ends, or nil when there's no countdown running.
+-- Seconds until the chase ends (the full length while V is seen), or nil when there's no chase.
 function ChaseTimer.secondsLeft()
     local ok, result = pcall(function()
         local prevention = Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem"))
@@ -79,14 +79,31 @@ function ChaseTimer.secondsLeft()
             diag(("%s (%.1fs, %.1fs)"):format(phase, searching, blinking))
         end
         if blinking > 0 then return blinking end
-        if searching <= 0 then return nil end
-        -- Still searching: the blinking phase follows in full.
+        local soft = false
+        pcall(function() soft = Game.GetPreventionSpawnSystem():IsPlayerInSoftDeescalationTrigger() end)
+        local function flat(key, default)
+            local v = nil
+            pcall(function() v = TweakDB:GetFlat(key) end)
+            return type(v) == "number" and v or default
+        end
+        local heat = field(prevention, "preventionDataTable") -- the current star level's record
         local blinkTime = 4.0
-        pcall(function()
-            local soft = Game.GetPreventionSpawnSystem():IsPlayerInSoftDeescalationTrigger()
-            if not soft then blinkTime = field(prevention, "preventionDataTable"):StateBlinkingStarTime() end
-        end)
-        return searching + blinkTime
+        if soft then
+            blinkTime = flat("PreventionSystem.setup.softDeescalationUIStarsBlinkingDurationSeconds", 4.0)
+        else
+            pcall(function() blinkTime = heat:StateBlinkingStarTime() end)
+        end
+        -- Still searching: the blinking phase follows in full.
+        if searching > 0 then return searching + blinkTime end
+        -- Seen (solid stars): show the full time the chase will take once V gets out of sight.
+        local greyTime = nil
+        if soft then
+            greyTime = flat("PreventionSystem.setup.softDeescalationUIStarsGreyDurationSeconds", 5.0)
+        else
+            pcall(function() greyTime = heat:StateGreyStarTime() end)
+        end
+        if not greyTime or greyTime <= 0 then return nil end
+        return greyTime + blinkTime
     end)
     if ok then return result end
     if not loggedFailure then
