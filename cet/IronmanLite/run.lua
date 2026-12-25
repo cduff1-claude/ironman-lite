@@ -921,6 +921,11 @@ function Run.fastTravelMode()
     return currentValues().ft or 0
 end
 
+function Run.autodriveMode()
+    if not state.active then return 0 end
+    return currentValues().ad or 0
+end
+
 function Run.isActive()
     return state.active
 end
