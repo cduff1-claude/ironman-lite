@@ -6,6 +6,7 @@
 -- Shown under the wanted stars during any chase, whatever the difficulty.
 
 local Ledger = require("ledger")
+local Config = require("config")
 
 local ChaseTimer = {}
 
@@ -16,7 +17,8 @@ local FALLBACK = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 }
 -- Under the wanted stars, below the minimap (top right). Adjustable with the offsets.
 local BASE_X, BASE_Y = 250, 735
 
-local widget = nil
+local widget = nil   -- holder, positioned and shown/hidden
+local label = nil    -- its text
 local lastText, lastVisible = nil, nil
 local timer = 0
 local loggedFailure = false
@@ -39,15 +41,35 @@ local function remaining(delays, id)
     return 0
 end
 
+-- Test builds: one line in the log and CET console whenever what the countdown sees changes.
+local lastDiag = nil
+local function diag(text)
+    if not Config.DEV or text == lastDiag then return end
+    lastDiag = text
+    log(text)
+    pcall(Ledger.debug, "Chase timer: " .. text)
+end
+
+local function readField(obj, name)
+    local v = field(obj, name)
+    if v == nil then diag("can't read " .. name) end
+    return v
+end
+
 -- Seconds until the chase ends, or nil when there's no countdown running.
 function ChaseTimer.secondsLeft()
     local ok, result = pcall(function()
         local prevention = Game.GetScriptableSystemsContainer():Get(CName.new("PreventionSystem"))
-        if not prevention or not prevention:IsChasingPlayer() then return nil end
-        if field(prevention, "forceEternalGreyStars") then return nil end
+        if not prevention then diag("no police system") return nil end
+        if not prevention:IsChasingPlayer() then diag("no chase") return nil end
+        if field(prevention, "forceEternalGreyStars") then diag("quest holds grey stars") return nil end
         local delays = Game.GetDelaySystem()
-        local searching = remaining(delays, field(prevention, "searchingStatusDelayID"))
-        local blinking = remaining(delays, field(prevention, "blinkingStatusDelayID"))
+        local searching = remaining(delays, readField(prevention, "searchingStatusDelayID"))
+        local blinking = remaining(delays, readField(prevention, "blinkingStatusDelayID"))
+        local star = "?"
+        pcall(function() star = tostring(prevention:GetStarState()) end)
+        diag(("chase, stars %s, searching %s, blinking %s"):format(star,
+            searching > 0 and "running" or "off", blinking > 0 and "running" or "off"))
         if blinking > 0 then return blinking end
         if searching <= 0 then return nil end
         -- Still searching: the blinking phase follows in full.
@@ -62,6 +84,7 @@ function ChaseTimer.secondsLeft()
     if not loggedFailure then
         loggedFailure = true
         log("couldn't read the police timers: " .. tostring(result))
+        if Config.DEV then pcall(Ledger.debug, "Chase timer: error " .. tostring(result)) end
     end
     return nil
 end
@@ -95,39 +118,47 @@ local function create()
         end
     end)
     local ok, err = pcall(function()
+        local box = inkCanvas.new()
+        box:SetName(CName.new(NAME))
+        box:SetSize(Vector2.new({ X = 300, Y = 60 }))
         local t = inkText.new()
-        t:SetName(CName.new(NAME))
+        t:SetName(CName.new(NAME .. "_text"))
         t:SetFontFamily(FONT)
         t:SetFontStyle(CName.new("Medium"))
         t:SetFontSize(40)
+        t:SetAnchor(inkEAnchor.TopRight)
+        t:SetAnchorPoint(Vector2.new({ X = 1.0, Y = 0.0 }))
         t:SetHorizontalAlignment(textHorizontalAlignment.Right)
         t:SetText("")
-        t:SetVisible(false)
+        t:Reparent(box)
+        box:SetVisible(false)
         -- Coloured once, when made (never re-bound or unbound: see hud.lua).
         local themed = pcall(function()
             t:SetStyle(THEME_STYLE)
             t:BindProperty(CName.new("tintColor"), CName.new("MainColors.Red"))
         end)
         if not themed then pcall(function() t:SetTintColor(HDRColor.new(FALLBACK)) end) end
-        t:Reparent(w)
-        widget = t
+        box:Reparent(w)
+        widget, label = box, t
     end)
     if not ok then
-        widget = nil
+        widget, label = nil, nil
         if not loggedFailure then
             loggedFailure = true
             log("couldn't create the countdown: " .. tostring(err))
+            if Config.DEV then pcall(Ledger.debug, "Chase timer: create error " .. tostring(err)) end
         end
         return false
     end
     lastText, lastVisible = nil, nil
     layout()
+    diag("countdown created")
     return true
 end
 
 -- After each load the HUD is rebuilt: forget the old widget without touching it.
 function ChaseTimer.reset()
-    widget, lastText, lastVisible = nil, nil, nil
+    widget, label, lastText, lastVisible = nil, nil, nil, nil
 end
 
 function ChaseTimer.relayout() layout() end
@@ -153,7 +184,7 @@ function ChaseTimer.update(delta)
         if visible then
             local text = ("%ds"):format(math.ceil(secs))
             if text ~= lastText then
-                widget:SetText(text)
+                label:SetText(text)
                 lastText = text
             end
         end
