@@ -139,16 +139,23 @@ local function layout()
     end)
 end
 
-local function create()
-    local w = window()
-    if not w then return false end
-    -- After a CET "Reload all mods" the previous copy's timer is still on screen: remove it.
+-- After a CET "Reload all mods" the previous copy's timer may still be on screen: remove it
+-- by name (the old widget itself is never touched).
+local leftoverChecked = false
+local function removeLeftover(w)
     pcall(function()
         for _ = 1, 3 do
             if not w:GetWidgetByPath(BuildWidgetPath({ NAME })) then break end
             w:RemoveChildByName(CName.new(NAME))
         end
     end)
+    leftoverChecked = true
+end
+
+local function create()
+    local w = window()
+    if not w then return false end
+    removeLeftover(w)
     local ok, err = pcall(function()
         local box = inkCanvas.new()
         box:SetName(CName.new(NAME))
@@ -206,7 +213,13 @@ function ChaseTimer.update(delta)
     local visible = secs ~= nil
 
     if not widget then
-        if not visible then return end
+        if not visible then
+            if not leftoverChecked then
+                local w = window()
+                if w then removeLeftover(w) end
+            end
+            return
+        end
         if not create() then return end
     end
     local ok, err = pcall(function()

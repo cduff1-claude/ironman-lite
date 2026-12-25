@@ -122,16 +122,23 @@ local function colour(t, mode)
     pcall(function() t:SetTintColor(HDRColor.new(FALLBACK[mode])) end)
 end
 
+-- After a CET "Reload all mods" the previous copy's indicator is still on screen: remove it
+-- (by name, from the HUD window; the old widget itself is never touched).
+local leftoverChecked = false
+local function removeLeftover(w)
+    pcall(function()
+        for _ = 1, 3 do
+            if not w:GetWidgetByPath(BuildWidgetPath({ NAME })) then break end
+            w:RemoveChildByName(CName.new(NAME))
+        end
+    end)
+end
+
 local function create()
     window = getHudWindow()
     if not window then return false end
-    -- After a CET "Reload all mods" the previous copy's indicator is still on screen: remove it.
-    pcall(function()
-        for _ = 1, 3 do
-            if not window:GetWidgetByPath(BuildWidgetPath({ NAME })) then break end
-            window:RemoveChildByName(CName.new(NAME))
-        end
-    end)
+    removeLeftover(window)
+    leftoverChecked = true
     local ok, err = pcall(function()
         local box = inkCanvas.new()
         box:SetName(CName.new(NAME))
@@ -207,7 +214,14 @@ function Hud.update(delta, getState)
     end
 
     if not widget then
-        if not visible then return end
+        if not visible then
+            -- Nothing to show (no active run, for example): still clear a reload's leftover.
+            if not leftoverChecked then
+                local w = getHudWindow()
+                if w then removeLeftover(w) leftoverChecked = true end
+            end
+            return
+        end
         if not create() then return end
     end
 
