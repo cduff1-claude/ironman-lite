@@ -98,12 +98,19 @@ end
 
 local function layout()
     if not widget then return end
-    pcall(function()
+    local ok, err = pcall(function()
         widget:SetAnchor(inkEAnchor.TopRight)
         widget:SetAnchorPoint(Vector2.new({ X = 1.0, Y = 0.0 }))
         widget:SetMargin(inkMargin.new({ left = 0, top = BASE_Y + pref("chase_timer_y", 0),
             right = BASE_X - pref("chase_timer_x", 0), bottom = 0 }))
         widget:SetOpacity(pref("hud_brightness", 80) / 100)
+    end)
+    if not ok then diag("layout error " .. tostring(err)) end
+    pcall(function()
+        local w = window()
+        local size = w:GetSize()
+        diag(("window %.0f x %.0f, margin right %d top %d"):format(size.X, size.Y,
+            BASE_X - pref("chase_timer_x", 0), BASE_Y + pref("chase_timer_y", 0)))
     end)
 end
 
@@ -176,10 +183,11 @@ function ChaseTimer.update(delta)
         if not visible then return end
         if not create() then return end
     end
-    pcall(function()
+    local ok, err = pcall(function()
         if visible ~= lastVisible then
             widget:SetVisible(visible)
             lastVisible = visible
+            diag(visible and "shown" or "hidden")
         end
         if visible then
             local text = ("%ds"):format(math.ceil(secs))
@@ -189,6 +197,7 @@ function ChaseTimer.update(delta)
             end
         end
     end)
+    if not ok then diag("update error " .. tostring(err)) end
 end
 
 return ChaseTimer
