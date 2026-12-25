@@ -15,7 +15,10 @@ local FONT = "base\\gameplay\\gui\\fonts\\raj\\raj.inkfontfamily"
 local THEME_STYLE = "base\\gameplay\\gui\\common\\main_colors.inkstyle"
 local FALLBACK = { Red = 1.1761, Green = 0.3809, Blue = 0.3476, Alpha = 1.0 }
 -- Under the wanted stars, below the minimap (top right). Adjustable with the offsets.
-local BASE_X, BASE_Y = 250, 735
+-- Measured on a 3440 x 1440 screen: a box under the stars, text centred in it.
+local BASE_X, BASE_Y = 284, 390
+local BOX_W, BOX_H = 191, 40
+local FONT_SIZE = 30
 
 local widget = nil   -- holder, positioned and shown/hidden
 local label = nil    -- its text
@@ -43,6 +46,7 @@ end
 
 -- Test builds: one line in the log and CET console whenever what the countdown sees changes.
 local lastDiag = nil
+local lastPhase = nil
 local function diag(text)
     if not Config.DEV or text == lastDiag then return end
     lastDiag = text
@@ -68,8 +72,12 @@ function ChaseTimer.secondsLeft()
         local blinking = remaining(delays, readField(prevention, "blinkingStatusDelayID"))
         local star = "?"
         pcall(function() star = tostring(prevention:GetStarState()) end)
-        diag(("chase, stars %s, searching %s, blinking %s"):format(star,
-            searching > 0 and "running" or "off", blinking > 0 and "running" or "off"))
+        local phase = ("chase, stars %s, searching %s, blinking %s"):format(star,
+            searching > 0 and "running" or "off", blinking > 0 and "running" or "off")
+        if phase ~= lastPhase then
+            lastPhase = phase
+            diag(("%s (%.1fs, %.1fs)"):format(phase, searching, blinking))
+        end
         if blinking > 0 then return blinking end
         if searching <= 0 then return nil end
         -- Still searching: the blinking phase follows in full.
@@ -127,15 +135,16 @@ local function create()
     local ok, err = pcall(function()
         local box = inkCanvas.new()
         box:SetName(CName.new(NAME))
-        box:SetSize(Vector2.new({ X = 300, Y = 60 }))
+        box:SetSize(Vector2.new({ X = BOX_W, Y = BOX_H }))
         local t = inkText.new()
         t:SetName(CName.new(NAME .. "_text"))
         t:SetFontFamily(FONT)
         t:SetFontStyle(CName.new("Medium"))
-        t:SetFontSize(40)
-        t:SetAnchor(inkEAnchor.TopRight)
-        t:SetAnchorPoint(Vector2.new({ X = 1.0, Y = 0.0 }))
-        t:SetHorizontalAlignment(textHorizontalAlignment.Right)
+        t:SetFontSize(FONT_SIZE)
+        t:SetAnchor(inkEAnchor.Centered)
+        t:SetAnchorPoint(Vector2.new({ X = 0.5, Y = 0.5 }))
+        t:SetHorizontalAlignment(textHorizontalAlignment.Center)
+        t:SetVerticalAlignment(textVerticalAlignment.Center)
         t:SetText("")
         t:Reparent(box)
         box:SetVisible(false)
@@ -190,7 +199,8 @@ function ChaseTimer.update(delta)
             diag(visible and "shown" or "hidden")
         end
         if visible then
-            local text = ("%ds"):format(math.ceil(secs))
+            local total = math.ceil(secs)
+            local text = ("%d:%02d"):format(math.floor(total / 60), total % 60)
             if text ~= lastText then
                 label:SetText(text)
                 lastText = text
