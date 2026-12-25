@@ -37,8 +37,8 @@ registerForEvent("onInit", function()
     Native.init()
 
     if GameSession.IsLoaded() then
-        -- CET was reloaded mid-game: the armed state belongs to this process, not a previous one.
-        Ledger.clearArmed()
+        -- CET was reloaded mid-game: carry on from where the previous copy left off.
+        Run.resumeAfterReload()
     else
         Run.resolveLeftoverArm()
     end
@@ -94,5 +94,5 @@ registerForEvent("onUpdate", function(delta)
 end)
 
 registerForEvent("onShutdown", function()
-    Run.onLeaveSession("game closed")
+    Run.onShutdown()
 end)

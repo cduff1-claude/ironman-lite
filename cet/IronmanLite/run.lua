@@ -113,7 +113,11 @@ function Run.markLoaded()
     if Run.clearBossHit then Run.clearBossHit() end
     state.active = false
     state.deathHandled = false
-    state.loadTime = os.time()
+    if state.reloaded then
+        state.reloaded = false   -- CET reload mid-game: no load grace (see resumeAfterReload)
+    else
+        state.loadTime = os.time()
+    end
 end
 
 function Run.evaluate(showMessage)
@@ -392,6 +396,19 @@ function Run.pollArming(delta)
     state.armPollTimer = 0
 
     local player = Game.GetPlayer()
+    if state.resume then
+        if not state.active then return end -- wait for the run to be read after the reload
+        local row = state.resume
+        state.resume = nil
+        if row.run_id == state.runId then
+            state.armed = true
+            state.armHold = Config.ARM_HOLD_SECONDS
+            state.armRefreshTimer = 0
+            state.armReason = nil
+        else
+            Ledger.clearArmed()
+        end
+    end
     if not state.active or state.deathHandled or not player or player:IsReplacer() or inBraindance() then
         if state.armed and inBraindance() then log("Braindance: backup stood down.") end
         Run.disarm()
@@ -528,6 +545,36 @@ function Run.lossMessage(chase, flatlined, livesAfter)
     return ("Relic: %s Backup used. %d remaining."):format(cause, livesAfter)
 end
 
+-- CET is shutting down with a game in progress. This is either "Reload all mods" or the game
+-- closing, and they can't be told apart here. A primed state is left in place, marked as a
+-- clean shutdown: a reload picks it up again (Run.resumeAfterReload), and a real exit is
+-- counted at the next start (Run.resolveLeftoverArm) exactly as leaving would have been.
+function Run.onShutdown()
+    if state.active and state.armed and not state.deathHandled then
+        Ledger.setArmedReason(state.inCombatNow, state.wantedNow and state.wantedStars or 0)
+        Ledger.setArmedClosed(1)
+        log("Shutting down while primed: kept for a reload, counted at next start if the game closed.")
+        return
+    end
+    Run.onLeaveSession("game closed")
+end
+
+-- After "Reload all mods" mid-game: the primed state from before the reload carries on.
+-- No load grace either, since nothing was loaded: a reload can't clear priming or buy time.
+function Run.resumeAfterReload()
+    state.loadTime = 0
+    state.reloaded = true
+    local row = Ledger.getArmed()
+    if not row then return end
+    if (row.closed or 0) == 1 and os.time() - row.ts <= 120 then
+        state.resume = row
+        Ledger.setArmedClosed(0)
+        log("Mods reloaded while primed: still primed.")
+    else
+        Ledger.clearArmed()
+    end
+end
+
 -- The session is ending (loading a save, quitting to menu) or the game is closing.
 function Run.onLeaveSession(reason)
     if state.active and state.armed and not state.deathHandled then
@@ -558,6 +605,15 @@ function Run.resolveLeftoverArm()
 
     local exit = Native.lastExit()
     log(("Leftover armed state for run %d. Previous session ended: %s."):format(row.run_id, tostring(exit)))
+
+    -- The game was closed normally while primed (seen at shutdown): counts like leaving.
+    if (row.closed or 0) == 1 then
+        local chase = (row.combat or 1) == 0 and (row.stars or 0) > 0
+        local flatlined, livesAfter = Run.recordDeath(row.run_id, row.difficulty, row.bought, row.level,
+            chase and "left a police chase: game closed" or "left session while armed: game closed")
+        pendingMessages[row.run_id] = Run.lossMessage(chase, flatlined, livesAfter)
+        return
+    end
 
     -- Only a primed state that was still being refreshed when the game stopped counts.
     -- One that lagged the game's last heartbeat was left behind by a bug: ignore it.

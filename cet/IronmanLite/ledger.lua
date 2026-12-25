@@ -144,6 +144,7 @@ local function ensureArmedColumns()
     if not cols.combat then exec("ALTER TABLE armed ADD COLUMN combat INTEGER NOT NULL DEFAULT 1") end
     if not cols.stars then exec("ALTER TABLE armed ADD COLUMN stars INTEGER NOT NULL DEFAULT 0") end
     if not cols.allowance then exec("ALTER TABLE armed ADD COLUMN allowance INTEGER NOT NULL DEFAULT 0") end
+    if not cols.closed then exec("ALTER TABLE armed ADD COLUMN closed INTEGER NOT NULL DEFAULT 0") end
     -- Starting backups are fixed when a run starts; changing difficulty later doesn't alter them.
     local runCols = {}
     for row in db:nrows("PRAGMA table_info(runs)") do runCols[row.name] = true end
@@ -163,6 +164,11 @@ end
 -- Refreshed every couple of seconds while primed, so a leftover row can be checked for staleness.
 function Ledger.touchArmed()
     return exec(("UPDATE armed SET ts = %d WHERE id = 1"):format(os.time()))
+end
+
+-- CET shut down cleanly while primed (a mods reload or the game closing): 1, or 0 to clear.
+function Ledger.setArmedClosed(closed)
+    return exec(("UPDATE armed SET closed = %d, ts = %d WHERE id = 1"):format(closed, os.time()))
 end
 
 function Ledger.getPref(key, default)
