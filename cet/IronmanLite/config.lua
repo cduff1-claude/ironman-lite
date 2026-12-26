@@ -35,6 +35,9 @@ return {
         ["q301_q302_rescue_myers/attach_the_explosives_04"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/wait_for_elevator"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/shoot_cables"] = "Phantom Liberty story boss sequence",
+        ["q301_q302_rescue_myers/face_damaged_spidertank"] = "Phantom Liberty story boss sequence",
+        ["q301_q302_rescue_myers/destroy_weakspots"] = "Phantom Liberty story boss sequence",
+        ["q301_q302_rescue_myers/destroy_all_drones"] = "Phantom Liberty story boss sequence",
     },
     BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to be put down to them
 
