@@ -626,9 +626,21 @@ end
 -- On startup: an armed state left over from the last session means the game closed mid-fight
 -- without a clean exit. The native plugin says whether that was a crash or freeze.
 function Run.resolveLeftoverArm()
+    -- The plugin's report is about the previous launch of the game, and stays the same for this
+    -- whole launch. A mods reload outside a game (menu or loading screen) runs this again, so
+    -- remember which report has been handled: the previous launch's last heartbeat identifies it.
+    local beat = Native.lastBeat()
+    local sameLaunch = false
+    if beat ~= nil then
+        beat = math.floor(beat)
+        sameLaunch = Ledger.getPref("startup_checked_beat", -1) == beat
+        Ledger.setPref("startup_checked_beat", beat)
+    end
+
     local row = Ledger.getArmed()
     if not row then
         local exit = Native.lastExit()
+        if sameLaunch then return end
         if exit == "crash" or exit == "hang" then
             log(("Previous session ended in a %s while the backup wasn't primed: nothing to forgive."):format(exit))
         end
@@ -639,7 +651,8 @@ function Run.resolveLeftoverArm()
     local run = Ledger.getRun(row.run_id)
     if not run or run.status ~= "active" then return end
 
-    local exit = Native.lastExit()
+    -- In the same launch the plugin's report is stale: nothing crashed, so nothing to forgive.
+    local exit = sameLaunch and "clean" or Native.lastExit()
     log(("Leftover armed state for run %d. Previous session ended: %s."):format(row.run_id, tostring(exit)))
 
     -- The game was closed normally while primed (seen at shutdown): counts like leaving.
