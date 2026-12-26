@@ -177,6 +177,18 @@ end
 -- before the killer is known, so this is tracked from hits as they land.
 local lastBossHit = nil -- { record, at }
 
+-- The tracked mission and objective ids, or nil.
+local function trackedStep()
+    local ok, q, o = pcall(function()
+        local jm = Game.GetJournalManager()
+        local entry = jm:GetTrackedEntry()
+        local quest = jm:GetParentEntry(jm:GetParentEntry(entry))
+        return quest:GetId(), entry:GetId()
+    end)
+    if ok and q and o then return q, o end
+    return nil
+end
+
 local function recordOf(obj)
     local ok, r = pcall(function() return TDBID.ToStringDEBUG(obj:GetRecordID()) end)
     return ok and r or nil
@@ -218,13 +230,8 @@ function Run.noteKiller(evt)
             pcall(function() name = GetLocalizedTextByKey(killer:GetDisplayName()) end)
             if name == "" or name == "?" then pcall(function() name = killer:GetDisplayName() end) end
         end
-        local job = "?"
-        pcall(function()
-            local jm = Game.GetJournalManager()
-            local entry = jm:GetTrackedEntry()
-            local quest = jm:GetParentEntry(jm:GetParentEntry(entry))
-            job = quest:GetId() .. " / " .. entry:GetId()
-        end)
+        local q, o = trackedStep()
+        local job = q and (q .. " / " .. o) or "?"
         local msg = ("Killed by %s [%s, rarity %s] during %s"):format(tostring(name), record, rarity, job)
         log(msg)
         Ledger.debug(msg)
@@ -250,9 +257,13 @@ function Run.onDeath(source)
         return
     end
 
-    -- Story boss fights don't use a backup (unless the difficulty says they count).
-    if lastBossHit and os.time() - lastBossHit.at <= Config.BOSS_HIT_WINDOW and currentValues().boss == 1 then
-        local who = Config.STORY_BOSSES[lastBossHit.record]
+    -- Story boss fights don't use a backup (unless the difficulty says they count): recognised
+    -- by the boss having hit V just now, or by the mission step.
+    local q, o = trackedStep()
+    local step = q and Config.STORY_BOSS_STEPS[q .. "/" .. o]
+    local bossHit = lastBossHit and os.time() - lastBossHit.at <= Config.BOSS_HIT_WINDOW
+    if (bossHit or step) and currentValues().boss == 1 then
+        local who = bossHit and Config.STORY_BOSSES[lastBossHit.record] or step
         lastBossHit = nil
         Run.disarm()
         Ledger.addEvent(state.runId, "boss_exempt", playerLevel())

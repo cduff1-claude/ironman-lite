@@ -27,6 +27,11 @@ return {
         ["Character.main_boss_chimera"] = "Phantom Liberty story boss",
         ["Character.q304_kurt_miniboss"] = "Phantom Liberty story boss",
     },
+    -- Story boss fights recognised by the tracked mission step instead of the boss (for fights with
+    -- quick-time events or set pieces, where V doesn't die to the boss's own hits).
+    -- Keys are "quest id/objective id" as the death log shows them.
+    STORY_BOSS_STEPS = {
+    },
     BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to be put down to them
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and
