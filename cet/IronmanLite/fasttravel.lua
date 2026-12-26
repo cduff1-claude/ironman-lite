@@ -107,6 +107,17 @@ function FastTravel.init()
         wrapped(point)
     end)
 
+    -- Minimap and world pins: each DataTerm also puts its own pin in the world when it streams
+    -- in. Skipped while DataTerms are restricted, like their icons on the map.
+    Override("DataTerm", "RegisterMappin", function(this, wrapped)
+        if mode() >= 1 then
+            local kind = SUBWAY
+            pcall(function() kind = EnumInt(this:GetFastravelDeviceType()) end)
+            if kind ~= SUBWAY then return end
+        end
+        wrapped()
+    end)
+
     -- DataTerms and NCART gates both open the fast travel map through this action.
     Override("DataTermControllerPS", "OnOpenWorldMapAction", function(this, evt, wrapped)
         local kind = 0
