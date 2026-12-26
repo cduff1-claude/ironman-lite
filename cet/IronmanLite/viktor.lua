@@ -71,6 +71,20 @@ local function showHints()
     end)
 end
 
+-- The eddies total at the top of the screen belongs to the vendor menu around the ripperdoc
+-- screen. It only refreshes on vendor events, so nudge it after a purchase.
+local hub = nil
+local function refreshMoney()
+    if not hub then return end
+    local ok = pcall(function() hub:UpdateMoney() end)
+    if ok then return end
+    pcall(function()
+        local amount = Run.money()
+        local animator = hub.playerMoneyAnimator or hub.m_playerMoneyAnimator
+        animator:SetMoney(amount, 0.1, 0.25)
+    end)
+end
+
 local function press(o)
     local can = o.offer()
     if not can then return end
@@ -82,6 +96,7 @@ local function press(o)
     armed[o.key] = nil
     local ok, msg = o.buy()
     log(msg)
+    if ok then refreshMoney() end
     results[o.key] = { text = msg, at = os.time() }
     GameHUD.ShowMessage((ok and "Viktor: " or "Relic: ") .. msg, 8)
     showHints()
@@ -94,6 +109,8 @@ function Viktor.init()
         armed = {}
         showHints()
     end)
+    ObserveAfter("VendorHubMenuGameController", "OnInitialize", function(this) hub = this end)
+    Observe("VendorHubMenuGameController", "OnUninitialize", function(this) hub = nil end)
     Observe("RipperDocGameController", "OnUninitialize", function(this)
         if screen and IsDefined(this) then screen = nil end
     end)
