@@ -226,6 +226,16 @@ local function activeSequence()
     return nil
 end
 
+-- Set once a second from the tracked step: playing as someone other than V (Config.NOT_V_STEPS).
+local otherCharacterStep = nil
+
+-- True while V isn't the one playing: Johnny, or another character's flashback.
+local function notV(player)
+    if otherCharacterStep then return true end
+    local ok, yes = pcall(function() return player:IsReplacer() end)
+    return ok and yes
+end
+
 local seqTimer = 0
 function Run.pollSequences(delta)
     seqTimer = seqTimer + delta
@@ -233,6 +243,13 @@ function Run.pollSequences(delta)
     seqTimer = 0
     pcall(function()
         local q, o = trackedStep()
+        local other = q and Config.NOT_V_STEPS[q .. "/" .. o] or nil
+        if other ~= otherCharacterStep then
+            otherCharacterStep = other
+            local msg = other and ("Playing as another character (" .. q .. "/" .. o .. ")") or "Playing as V again"
+            log(msg)
+            Ledger.debug(msg)
+        end
         if not q then return end
         for _, seq in ipairs(Config.BOSS_SEQUENCES) do
             local on = getFact(seqFact(seq)) == 1
@@ -257,10 +274,15 @@ function Run.noteStep()
         msg = ("Mission step: %s / %s%s"):format(q, o,
             (Config.STORY_BOSS_STEPS[q .. "/" .. o] and " [story boss step]" or "")
             .. (Config.SETPIECE_STEPS[q .. "/" .. o] and " [set piece]" or "")
-            .. (activeSequence() and (" [in boss sequence " .. activeSequence().id .. "]") or ""))
+            .. (activeSequence() and (" [in boss sequence " .. activeSequence().id .. "]") or "")
+            .. (Config.NOT_V_STEPS[q .. "/" .. o] and " [not V]" or ""))
     else
         msg = "Mission step: no tracked objective"
     end
+    pcall(function()
+        local p = Game.GetPlayer()
+        msg = msg .. (" | player %s%s"):format(TDBID.ToStringDEBUG(p:GetRecordID()), p:IsReplacer() and " (replacer)" or "")
+    end)
     log(msg)
     Ledger.debug(msg)
     return msg
@@ -294,8 +316,8 @@ function Run.onDeath(source)
     if not state.active or state.deathHandled then return end
 
     local player = Game.GetPlayer()
-    if player and player:IsReplacer() then
-        log("Death while playing as Johnny: not counted.")
+    if player and notV(player) then
+        log("Death while playing as Johnny or another character: not counted.")
         state.deathHandled = true
         return
     end
@@ -493,7 +515,7 @@ function Run.pollArming(delta)
             Ledger.clearArmed()
         end
     end
-    if not state.active or state.deathHandled or not player or player:IsReplacer() or inBraindance() then
+    if not state.active or state.deathHandled or not player or notV(player) or inBraindance() then
         if state.armed and inBraindance() then log("Braindance: backup stood down.") end
         Run.disarm()
         state.released = false
@@ -1025,7 +1047,7 @@ function Run.hudState()
     local lives, maxLives = Run.computeLives()
     local text = lives >= 0 and ("%d / %d"):format(lives, maxLives) or ("%d"):format(lives)
     -- Hidden while playing as Johnny and during braindances: V's backups don't apply there.
-    if player:IsReplacer() or inBraindance() then return { visible = false } end
+    if notV(player) or inBraindance() then return { visible = false } end
     local mode = state.armed and "primed" or "stable"
     -- "Active" for the indicator's auto-hide: in combat, primed, or a weapon in hand.
     local weaponOut = false

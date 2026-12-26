@@ -53,6 +53,12 @@ return {
         ["q301_q302_rescue_myers/fend_off_enemies"] = "Phantom Liberty set piece",
     },
 
+    -- Mission steps where V isn't the one playing (another character's flashback): treated like
+    -- Johnny's scenes, so nothing primes, deaths don't count and the counter is hidden.
+    NOT_V_STEPS = {
+        ["mq301_bomb/02a_search_squot"] = "Phantom Liberty flashback",
+    },
+
     BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to be put down to them
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and
