@@ -2,15 +2,21 @@
 --
 -- Per difficulty (the run's "ft" value):
 --   0 Allowed     vanilla.
---   1 Metro only  DataTerms can't be used for fast travel and their map icons are hidden.
---                 NCART stations work as normal, including their fast travel option.
---   2 Disabled    no fast travel from DataTerms or NCART stations; DataTerm icons hidden.
---                 Riding the NCART is still fine.
+--   1 Metro only  no fast travel: DataTerms refuse and their map icons are hidden, and an NCART
+--                 station's "Fast travel" choice refuses. "Ride metro" works, and the ride itself
+--                 (including skipping to the next station) is untouched.
+--   2 Disabled    as above, and the NCART can't be ridden: a station's choices don't appear,
+--                 and the gate won't open for V.
 --
 -- Nothing here is saved: icons are hidden by not putting them on the map, without touching
 -- which DataTerms V has discovered, so they come back if the rule is relaxed or the mod removed.
 -- Teleports the mod can't attribute to a DataTerm or station menu (quests, the NCART ride's own
 -- skip) are allowed and logged, so nothing story-critical can be blocked by mistake.
+--
+-- How a station works: walking into its gate area sets the fact ue_metro_display_options, which
+-- makes a quest offer "Fast travel" and "Ride metro". Fast travel queues an OpenWorldMapDeviceAction
+-- on the gate (OnOpenWorldMapAction below); riding opens the gate through FastTravelSystem's
+-- OpenLastVisitedFastTravelSubwayGate request.
 
 local Run = require("run")
 local GameHUD = require("lib/GameHUD")
@@ -37,13 +43,22 @@ local function hideIcon(point)
     return mode() >= 1 and not isSubway(point)
 end
 
+local MSG_OFF = "Relic: Fast travel is off on this difficulty."
+local MSG_DATATERM = "Relic: Fast travel is off on this difficulty. Ride the NCART instead."
+local MSG_STATION = "Relic: Station fast travel is off on this difficulty. Ride the metro instead."
+local MSG_NO_METRO = "Relic: Fast travel and the NCART are off on this difficulty."
+
 local function blockedMessage(fromSubway)
-    if mode() >= 2 then
-        return "Relic: Fast travel is off on this difficulty. Ride the NCART instead."
-    end
-    if not fromSubway then
-        return "Relic: DataTerm fast travel is off on this difficulty. NCART stations still run."
-    end
+    local m = mode()
+    if m >= 2 then return MSG_OFF end
+    if m == 1 then return fromSubway and MSG_STATION or MSG_DATATERM end
+end
+
+local lastWarned = 0
+local function warn(msg)
+    if os.time() - lastWarned < 3 then return end
+    lastWarned = os.time()
+    GameHUD.ShowWarning(msg, 6)
 end
 
 local function ftSystem()
@@ -98,12 +113,37 @@ function FastTravel.init()
         pcall(function() kind = EnumInt(this:GetFastravelDeviceType()) end)
         local msg = blockedMessage(kind == SUBWAY)
         if msg then
-            GameHUD.ShowWarning(msg, 6)
+            warn(msg)
             log(("Fast travel map blocked (%s, rule %d)."):format(kind == SUBWAY and "NCART station" or "DataTerm", mode()))
             return EntityNotificationType.DoNotNotifyEntity
         end
         lastOrigin, lastOriginAt = kind, os.time()
         return wrapped(evt)
+    end)
+
+    -- Riding disabled: a station's choices never appear (the quest offers them while this fact is
+    -- set), and the gate won't open for V if something asks anyway.
+    ObserveAfter("DataTerm", "OnAreaEnter", function(this, evt)
+        if mode() < 2 then return end
+        pcall(function()
+            if EnumInt(this:GetFastravelDeviceType()) ~= SUBWAY then return end
+            if not evt.componentName or evt.componentName.value ~= "SubwayGateArea" then return end
+            local activator = Game.FindEntityByID(evt.activator)
+            if not activator or not activator:IsPlayer() then return end
+            if Game.GetQuestsSystem():GetFactStr("ue_metro_display_options") == 1 then
+                Game.GetQuestsSystem():SetFactStr("ue_metro_display_options", 0)
+                warn(MSG_NO_METRO)
+                log("NCART station choices removed (rule 2).")
+            end
+        end)
+    end)
+    Override("FastTravelSystem", "OnOpenLastVisitedFastTravelSubwayGate", function(this, request, wrapped)
+        if mode() >= 2 then
+            warn(MSG_NO_METRO)
+            log("NCART gate kept shut (rule 2).")
+            return
+        end
+        wrapped(request)
     end)
 
     -- Closing the fast travel map ends the attribution.
@@ -116,21 +156,10 @@ function FastTravel.init()
         local fromSubway = lastOrigin == SUBWAY
         lastOrigin = nil
         if m > 0 and fromMenu then
-            local toSubway = isSubway(request.pointData)
-            local msg
-            if m >= 2 then
-                msg = "Relic: Fast travel is off on this difficulty. Ride the NCART instead."
-            elseif not fromSubway then
-                msg = "Relic: DataTerm fast travel is off on this difficulty. NCART stations still run."
-            elseif not toSubway then
-                msg = "Relic: Metro fast travel only goes between NCART stations on this difficulty."
-            end
-            if msg then
-                GameHUD.ShowWarning(msg, 6)
-                log(("Fast travel blocked at the teleport (rule %d, from %s, to %s)."):format(
-                    m, fromSubway and "station" or "DataTerm", toSubway and "station" or "elsewhere"))
-                return
-            end
+            warn(blockedMessage(fromSubway))
+            log(("Fast travel blocked at the teleport (rule %d, from %s)."):format(
+                m, fromSubway and "station" or "DataTerm"))
+            return
         elseif m > 0 then
             log(("Fast travel not from a DataTerm or station menu allowed (rule %d, to %s)."):format(
                 m, isSubway(request.pointData) and "station" or "elsewhere"))

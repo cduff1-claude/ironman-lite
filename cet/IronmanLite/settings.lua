@@ -152,7 +152,7 @@ local PARAM_UI = {
       desc = "Whether police stars prime the backup, so loading, quitting or closing the game during a chase costs a backup.",
       values = { 0, 1 }, names = { "Leaving allowed", "Leaving counts as death" } },
     { key = "ft", label = "Fast travel",
-      desc = "Metro only: DataTerms can't be used and their map icons are hidden; NCART stations still fast travel between stations. Disabled: no fast travel at all. Riding the NCART is always fine.",
+      desc = "Metro only: no fast travel from DataTerms (their map icons are hidden) or NCART stations, but you can ride the metro. Disabled: no fast travel and no metro rides.",
       values = { 0, 1, 2 }, names = { "Allowed", "Metro only", "Disabled" } },
     { key = "ad", label = "Autodrive",
       desc = "Delamain cabs only: V's own vehicles won't drive themselves, but Delamain cabs still run. Disabled: no autodrive and no cab rides. Autodrive also stops random combat events on the road.",
