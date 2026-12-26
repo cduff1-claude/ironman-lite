@@ -182,12 +182,22 @@ local function recordOf(obj)
     return ok and r or nil
 end
 
+local seenAttackers = {}
 function Run.noteHit(evt)
     pcall(function()
         local attacker = evt.attackData:GetInstigator()
         if not attacker or not IsDefined(attacker) then return end
         local r = recordOf(attacker)
         if r and Config.STORY_BOSSES[r] then lastBossHit = { record = r, at = os.time() } end
+        -- Test builds: note each kind of attacker once per session, to find story boss records.
+        if Config.DEV and r and not seenAttackers[r] then
+            seenAttackers[r] = true
+            local rarity, name = "?", "?"
+            pcall(function() rarity = tostring(EnumValueToString("gamedataNPCRarity", EnumInt(attacker:GetNPCRarity()))) end)
+            pcall(function() name = GetLocalizedTextByKey(attacker:GetDisplayName()) end)
+            Ledger.debug(("Hit by %s (%s, %s)%s"):format(r, rarity, tostring(name),
+                Config.STORY_BOSSES[r] and " [story boss]" or ""))
+        end
     end)
 end
 
