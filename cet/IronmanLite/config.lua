@@ -2,7 +2,7 @@
 -- Stage 1 (core loop). Values marked "placeholder" get tuned later.
 
 return {
-    VERSION = "0.7.9-stage4",
+    VERSION = "0.8.0-stage4",
 
     -- Dev build: lets a run start on an existing save and lets lost lives be restored.
     -- Runs started in a dev build are flagged as Test runs in the ledger. Must be false in release.
@@ -39,6 +39,20 @@ return {
         ["q301_q302_rescue_myers/destroy_weakspots"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/destroy_all_drones"] = "Phantom Liberty story boss sequence",
     },
+    -- Story boss fights that run across several mission steps: everything from the start step
+    -- until the end quest is tracked counts as the fight (so steps nobody logged are covered).
+    -- Saved in the save as a quest fact, so loading mid-fight keeps it.
+    BOSS_SEQUENCES = {
+        { id = "pl_chimera", quest = "q301_q302_rescue_myers", start = "hide_wait", endQuest = "q302_reed",
+          label = "Phantom Liberty story boss sequence" },
+    },
+
+    -- Set pieces: scripted fights or events that don't use a backup when the difficulty's
+    -- "Set pieces" rule says so. Keys as for STORY_BOSS_STEPS.
+    SETPIECE_STEPS = {
+        ["q301_q302_rescue_myers/fend_off_enemies"] = "Phantom Liberty set piece",
+    },
+
     BOSS_HIT_WINDOW = 15, -- seconds: the boss must have hit V this recently for the death to be put down to them
 
     -- Deaths within this many seconds of a load don't count (death-loop protection), and

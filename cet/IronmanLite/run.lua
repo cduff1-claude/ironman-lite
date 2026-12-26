@@ -215,13 +215,49 @@ end
 
 function Run.clearBossHit() lastBossHit = nil end
 
+-- Boss sequences (Config.BOSS_SEQUENCES): started when their start step is tracked, ended when
+-- their end quest is. Kept as a quest fact so it's saved with the game.
+local function seqFact(seq) return "ironmanlite_seq_" .. seq.id end
+
+local function activeSequence()
+    for _, seq in ipairs(Config.BOSS_SEQUENCES) do
+        if getFact(seqFact(seq)) == 1 then return seq end
+    end
+    return nil
+end
+
+local seqTimer = 0
+function Run.pollSequences(delta)
+    seqTimer = seqTimer + delta
+    if seqTimer < 1 then return end
+    seqTimer = 0
+    pcall(function()
+        local q, o = trackedStep()
+        if not q then return end
+        for _, seq in ipairs(Config.BOSS_SEQUENCES) do
+            local on = getFact(seqFact(seq)) == 1
+            if not on and q == seq.quest and o == seq.start then
+                setFact(seqFact(seq), 1)
+                log("Boss sequence started: " .. seq.id)
+                Ledger.debug("Boss sequence started: " .. seq.id)
+            elseif on and q == seq.endQuest then
+                setFact(seqFact(seq), 0)
+                log("Boss sequence ended: " .. seq.id)
+                Ledger.debug("Boss sequence ended: " .. seq.id)
+            end
+        end
+    end)
+end
+
 -- Test builds: writes the tracked mission step to the log on request.
 function Run.noteStep()
     local q, o = trackedStep()
     local msg
     if q then
         msg = ("Mission step: %s / %s%s"):format(q, o,
-            Config.STORY_BOSS_STEPS[q .. "/" .. o] and " [story boss step]" or "")
+            (Config.STORY_BOSS_STEPS[q .. "/" .. o] and " [story boss step]" or "")
+            .. (Config.SETPIECE_STEPS[q .. "/" .. o] and " [set piece]" or "")
+            .. (activeSequence() and (" [in boss sequence " .. activeSequence().id .. "]") or ""))
     else
         msg = "Mission step: no tracked objective"
     end
@@ -275,7 +311,9 @@ function Run.onDeath(source)
     -- Story boss fights don't use a backup (unless the difficulty says they count): recognised
     -- by the boss having hit V just now, or by the mission step.
     local q, o = trackedStep()
-    local step = q and Config.STORY_BOSS_STEPS[q .. "/" .. o]
+    local key = q and (q .. "/" .. o)
+    local seq = activeSequence()
+    local step = key and Config.STORY_BOSS_STEPS[key] or (seq and seq.label)
     local bossHit = lastBossHit and os.time() - lastBossHit.at <= Config.BOSS_HIT_WINDOW
     if (bossHit or step) and currentValues().boss == 1 then
         local who = bossHit and Config.STORY_BOSSES[lastBossHit.record] or step
@@ -284,6 +322,16 @@ function Run.onDeath(source)
         Ledger.addEvent(state.runId, "boss_exempt", playerLevel())
         log("Death to a story boss (" .. who .. "): not counted.")
         GameHUD.ShowWarning("Relic: Engram held through the fight. No backup used.", 10)
+        return
+    end
+
+    -- Set pieces don't use a backup when the difficulty says so.
+    local setpiece = key and Config.SETPIECE_STEPS[key]
+    if setpiece and currentValues().sp == 1 then
+        Run.disarm()
+        Ledger.addEvent(state.runId, "setpiece_exempt", playerLevel())
+        log("Death in a set piece (" .. setpiece .. ", " .. key .. "): not counted.")
+        GameHUD.ShowWarning("Relic: Engram held through the set piece. No backup used.", 10)
         return
     end
 

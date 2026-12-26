@@ -92,6 +92,7 @@ registerForEvent("onUpdate", function(delta)
     Native.heartbeat()
     Cron.Update(delta)
     Run.pollArming(delta)
+    Run.pollSequences(delta)
     -- Only touch the HUD while a game is actually running (not during loads or menus).
     if GameSession.IsLoaded() then
         if hudAfterLoad then

@@ -51,6 +51,7 @@ local KINDS = {
     difficulty = true, -- level field holds the new difficulty rank
     bought_backup = true, bought_storage = true, paid_act1 = true,
     boss_exempt = true, -- a death to a story boss that didn't use a backup
+    setpiece_exempt = true, -- a death in a set piece that didn't use a backup
 }
 
 local function exec(sql)
