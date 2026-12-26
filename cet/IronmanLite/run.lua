@@ -215,6 +215,21 @@ end
 
 function Run.clearBossHit() lastBossHit = nil end
 
+-- Test builds: writes the tracked mission step to the log on request.
+function Run.noteStep()
+    local q, o = trackedStep()
+    local msg
+    if q then
+        msg = ("Mission step: %s / %s%s"):format(q, o,
+            Config.STORY_BOSS_STEPS[q .. "/" .. o] and " [story boss step]" or "")
+    else
+        msg = "Mission step: no tracked objective"
+    end
+    log(msg)
+    Ledger.debug(msg)
+    return msg
+end
+
 -- Records who killed V and the job being tracked, to check the list of story boss fights
 -- (story bosses, whose deaths are exempt). Diagnostic only for now.
 local lastKillerNote = 0

@@ -523,6 +523,13 @@ function Settings.init()
                 spdlog.info("[IronmanLite] " .. msg)
                 GameHUD.ShowMessage(msg)
             end)
+
+        ns.addButton(TEST_PATH, "Note mission step",
+            "Writes the tracked mission and objective IDs to the log, for adding story boss fights. Test build only.",
+            "Note", 45, function()
+                if not inGame() then return end
+                GameHUD.ShowMessage(Run.noteStep())
+            end)
     end
 
     -- The menu's Defaults button: on the difficulty page it discards unapplied changes (back to
