@@ -15,18 +15,27 @@ local Hud = require("hud")
 local GameSession = require("lib/GameSession")
 local Cron = require("lib/Cron")
 
-local pendingEvaluate = nil
+local LoadLog = require("loadlog")
 
+local pendingEvaluate = nil
+local hudAfterLoad = false   -- the first HUD update after a load is logged in loading.log
+
+-- After a load, in three parts (each logged as a started/finished pair in loading.log):
+-- "load" resets state here, "HUD" is the first frame that builds the HUD widgets, and
+-- "evaluate" reads the run a few seconds later and shows the load message.
 local function scheduleEvaluate()
-    Run.markLoaded()
-    Hud.reset()
-    ChaseTimer.reset()
-    if pendingEvaluate then Cron.Halt(pendingEvaluate) end
-    pendingEvaluate = Cron.After(Config.LOAD_MESSAGE_DELAY, function()
-        pendingEvaluate = nil
-        if GameSession.IsLoaded() then
-            Run.evaluate(true)
-        end
+    LoadLog.wrap("load", function()
+        Run.markLoaded()
+        Hud.reset()
+        ChaseTimer.reset()
+        hudAfterLoad = true
+        if pendingEvaluate then Cron.Halt(pendingEvaluate) end
+        pendingEvaluate = Cron.After(Config.LOAD_MESSAGE_DELAY, function()
+            pendingEvaluate = nil
+            if GameSession.IsLoaded() then
+                LoadLog.wrap("evaluate", Run.evaluate, true)
+            end
+        end)
     end)
 end
 
@@ -85,8 +94,16 @@ registerForEvent("onUpdate", function(delta)
     Run.pollArming(delta)
     -- Only touch the HUD while a game is actually running (not during loads or menus).
     if GameSession.IsLoaded() then
-        Hud.update(delta, Run.hudState)
-        ChaseTimer.update(delta)
+        if hudAfterLoad then
+            hudAfterLoad = false
+            LoadLog.wrap("HUD", function()
+                Hud.update(delta, Run.hudState)
+                ChaseTimer.update(delta)
+            end)
+        else
+            Hud.update(delta, Run.hudState)
+            ChaseTimer.update(delta)
+        end
     end
     if Settings then Settings.tick(delta) end
     Viktor.tick(delta)
