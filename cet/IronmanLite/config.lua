@@ -31,6 +31,7 @@ return {
     -- quick-time events or set pieces, where V doesn't die to the boss's own hits).
     -- Keys are "quest id/objective id" as the death log shows them.
     STORY_BOSS_STEPS = {
+        ["q301_q302_rescue_myers/hide_wait"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/attach_the_explosives_04"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/wait_for_elevator"] = "Phantom Liberty story boss sequence",
         ["q301_q302_rescue_myers/shoot_cables"] = "Phantom Liberty story boss sequence",
